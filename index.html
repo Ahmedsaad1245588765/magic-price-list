@@ -45,7 +45,15 @@
   .modal input,.modal select{width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:10px;font-family:inherit;font-size:14px}
   .modal .row{display:flex;gap:10px;margin-top:18px}
   .modal .row .btn{flex:1}
-  @media(max-width:600px){th:nth-child(3),td:nth-child(3){display:none}}
+  .modal.wide{max-width:560px}
+  .mrow{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--border);flex-wrap:wrap}
+  .mrow .em{flex:1;min-width:160px;font-size:13px;direction:ltr;text-align:right;word-break:break-all}
+  .mrow select{width:auto;padding:6px 8px}
+  .mrow.off .em{opacity:.45;text-decoration:line-through}
+  .mrow .btn{padding:5px 11px;font-size:12px}
+  .addm{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+  .addm input{flex:1;min-width:180px;direction:ltr}
+  .addm select{width:auto}
 </style>
 </head>
 <body>
@@ -53,6 +61,7 @@
 <header>
   <h1>📱 أسعار الموبايلات المستعملة</h1>
   <div id="userBox" class="hidden">
+    <button class="btn ghost admin-only hidden" id="membersBtn">👥 الأعضاء</button>
     <span id="userEmail"></span>
     <button class="btn ghost" id="signOutBtn">خروج</button>
   </div>
@@ -68,7 +77,8 @@
 <main id="app" class="hidden">
   <div class="controls">
     <input type="search" id="search" placeholder="ابحث باسم الموبايل...">
-    <button class="btn primary admin-only hidden" id="addBtn">+ إضافة جهاز</button>
+    <button class="btn admin-only hidden" id="importBtn">⬇ استيراد أجهزة الشيت</button>
+    <button class="btn primary edit-only hidden" id="addBtn">+ إضافة جهاز</button>
   </div>
   <div class="chips" id="chips"></div>
   <div id="list"></div>
@@ -77,19 +87,15 @@
 <div class="overlay hidden" id="overlay">
   <div class="modal">
     <h3 id="modalTitle">إضافة جهاز</h3>
-    <label>الشركة</label>
-    <input id="fBrand" list="brandList" placeholder="مثال: Samsung">
-    <datalist id="brandList"></datalist>
+    <label>اسم الشركة</label>
+    <select id="fBrandSel"></select>
+    <input id="fBrandOther" class="hidden" placeholder="اكتب اسم الشركة" style="margin-top:8px">
     <label>الموديل</label>
-    <input id="fModel" placeholder="مثال: Galaxy S21">
-    <label>المساحة</label>
-    <input id="fStorage" placeholder="مثال: 128GB">
-    <label>الحالة</label>
-    <select id="fCond">
-      <option>ممتاز</option><option>جيد جدًا</option><option>جيد</option><option>مقبول</option>
-    </select>
+    <input id="fModel" placeholder="مثال: iPhone 15 Pro Max 256GB">
     <label>السعر (جنيه)</label>
-    <input id="fPrice" type="number" inputmode="numeric" min="0">
+    <input id="fPrice" type="number" inputmode="numeric" min="0" placeholder="سيبه فاضي لو لسه متحددش">
+    <label>الكمية المتاحة بالمخزن</label>
+    <input id="fQty" type="number" inputmode="numeric" min="0" value="1">
     <div class="row">
       <button class="btn primary" id="saveBtn">حفظ</button>
       <button class="btn" id="cancelBtn">إلغاء</button>
@@ -97,11 +103,27 @@
   </div>
 </div>
 
+<div class="overlay hidden" id="membersOverlay">
+  <div class="modal wide">
+    <h3>إدارة الأعضاء والصلاحيات</h3>
+    <div class="addm">
+      <input id="mEmail" type="email" placeholder="إيميل جوجل للعضو الجديد">
+      <select id="mRole">
+        <option value="viewer">مشاهدة فقط</option>
+        <option value="editor">مشاهدة وتعديل</option>
+      </select>
+      <button class="btn primary" id="mAddBtn">إضافة</button>
+    </div>
+    <div id="membersList"></div>
+    <div class="row"><button class="btn" id="mCloseBtn">إغلاق</button></div>
+  </div>
+</div>
+
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
   import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
     from "https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js";
-  import { getFirestore, collection, onSnapshot, addDoc, setDoc, deleteDoc, doc }
+  import { getFirestore, collection, onSnapshot, addDoc, setDoc, deleteDoc, doc, getDoc, writeBatch }
     from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
 
   const firebaseConfig = {
@@ -122,7 +144,7 @@
   const COL = "used_phones";
 
   const $ = id => document.getElementById(id);
-  let isAdmin = false, items = [], activeBrand = "الكل", editingId = null, unsub = null;
+  let isAdmin = false, canEdit = false, members = [], membersUnsub = null, items = [], activeBrand = "الكل", editingId = null, unsub = null;
 
   const fmt = n => Number(n || 0).toLocaleString("ar-EG");
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -134,27 +156,53 @@
   };
   $("signOutBtn").onclick = () => signOut(auth);
 
-  onAuthStateChanged(auth, user => {
+  async function deny(msg) {
+    await signOut(auth);
+    $("loginMsg").textContent = msg;
+  }
+
+  onAuthStateChanged(auth, async user => {
     if (unsub) { unsub(); unsub = null; }
+    if (membersUnsub) { membersUnsub(); membersUnsub = null; }
     if (!user) {
-      isAdmin = false; items = [];
+      isAdmin = false; canEdit = false; items = []; members = [];
       $("loginScreen").classList.remove("hidden");
       $("app").classList.add("hidden");
       $("userBox").classList.add("hidden");
       return;
     }
-    isAdmin = (user.email || "").toLowerCase() === ADMIN_EMAIL;
-    $("userEmail").textContent = user.email;
+    const email = (user.email || "").toLowerCase();
+    isAdmin = email === ADMIN_EMAIL;
+    canEdit = isAdmin;
+    if (!isAdmin) {
+      try {
+        const snap = await getDoc(doc(db, "members", email));
+        const m = snap.exists() ? snap.data() : null;
+        if (!m || m.active === false) return deny("الحساب ده مش مسموحله بالدخول. كلّم أحمد يضيفك.");
+        canEdit = m.role === "editor";
+      } catch (e) {
+        return deny("مش قادر أتأكد من صلاحيتك (" + (e.code || e.message) + ")");
+      }
+    }
+    $("loginMsg").textContent = "";
+    $("userEmail").textContent = user.email + (isAdmin ? " (أدمن)" : canEdit ? " (تعديل)" : " (مشاهدة)");
     $("userBox").classList.remove("hidden");
     $("loginScreen").classList.add("hidden");
     $("app").classList.remove("hidden");
     document.querySelectorAll(".admin-only").forEach(el => el.classList.toggle("hidden", !isAdmin));
+    document.querySelectorAll(".edit-only").forEach(el => el.classList.toggle("hidden", !canEdit));
     unsub = onSnapshot(collection(db, COL), snap => {
       items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       render();
     }, err => {
       $("list").innerHTML = `<div class="empty">مش قادر أقرا البيانات (${esc(err.code)}). اتأكد من قواعد Firestore.</div>`;
     });
+    if (isAdmin) {
+      membersUnsub = onSnapshot(collection(db, "members"), snap => {
+        members = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => a.id.localeCompare(b.id));
+        renderMembers();
+      });
+    }
   });
 
   function render() {
@@ -164,7 +212,6 @@
     $("chips").innerHTML = ["الكل", ...brands].map(b =>
       `<button class="chip ${b === activeBrand ? "active" : ""}" data-b="${esc(b)}">${esc(b)}</button>`).join("");
     $("chips").querySelectorAll(".chip").forEach(c => c.onclick = () => { activeBrand = c.dataset.b; render(); });
-    $("brandList").innerHTML = brands.map(b => `<option value="${esc(b)}">`).join("");
 
     const q = $("search").value.trim().toLowerCase();
     const shown = items.filter(i =>
@@ -179,20 +226,32 @@
     shown.forEach(i => (byBrand[i.brand || "أخرى"] ||= []).push(i));
 
     $("list").innerHTML = Object.keys(byBrand).sort((a, b) => a.localeCompare(b)).map(b => {
-      const rows = byBrand[b].sort((x, y) => (x.model || "").localeCompare(y.model || "") || (x.price - y.price))
-        .map(i => `<tr>
+      const rows = byBrand[b].sort((x, y) => (x.model || "").localeCompare(y.model || "", undefined, { numeric: true }))
+        .map(i => {
+          const q = Number(i.qty || 0);
+          const qtyCell = canEdit
+            ? `<button class="btn" data-q="${i.id}" data-d="-1">−</button> <b style="margin:0 6px">${q}</b> <button class="btn" data-q="${i.id}" data-d="1">+</button>`
+            : (q > 0 ? `<b>${q}</b>` : `<span style="color:var(--danger);font-weight:700">نفذ</span>`);
+          const priceCell = (i.price !== null && i.price !== undefined && i.price !== "")
+            ? `${fmt(i.price)} ج` : `<span style="color:var(--muted);font-weight:400">لسه متحددش</span>`;
+          return `<tr>
           <td>${esc(i.model)}</td>
-          <td>${esc(i.storage)}</td>
-          <td><span class="cond">${esc(i.condition)}</span></td>
-          <td class="price">${fmt(i.price)} ج</td>
-          ${isAdmin ? `<td class="actions"><button class="btn" data-edit="${i.id}">تعديل</button><button class="btn danger" data-del="${i.id}">حذف</button></td>` : ""}
-        </tr>`).join("");
+          <td class="price">${priceCell}</td>
+          <td>${qtyCell}</td>
+          ${canEdit ? `<td class="actions"><button class="btn" data-edit="${i.id}">تعديل</button><button class="btn danger" data-del="${i.id}">حذف</button></td>` : ""}
+        </tr>`;
+        }).join("");
       return `<div class="brand-block"><h3><span>${esc(b)}</span><span>${byBrand[b].length}</span></h3>
-        <table><thead><tr><th>الموديل</th><th>المساحة</th><th>الحالة</th><th>السعر</th>${isAdmin ? "<th></th>" : ""}</tr></thead>
+        <table><thead><tr><th>الموديل</th><th>السعر</th><th>المتاح بالمخزن</th>${canEdit ? "<th></th>" : ""}</tr></thead>
         <tbody>${rows}</tbody></table></div>`;
     }).join("");
 
-    if (isAdmin) {
+    if (canEdit) {
+      $("list").querySelectorAll("[data-q]").forEach(b => b.onclick = () => {
+        const it = items.find(x => x.id === b.dataset.q);
+        const q = Math.max(0, Number(it.qty || 0) + Number(b.dataset.d));
+        setDoc(doc(db, COL, it.id), { qty: q, updatedAt: Date.now() }, { merge: true });
+      });
       $("list").querySelectorAll("[data-edit]").forEach(b => b.onclick = () => openModal(b.dataset.edit));
       $("list").querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
         if (confirm("متأكد إنك عايز تحذف الجهاز ده؟")) await deleteDoc(doc(db, COL, b.dataset.del));
@@ -201,15 +260,22 @@
   }
   $("search").oninput = render;
 
+  const BRANDS = ["Apple","Samsung","Xiaomi","Oppo","Vivo","Realme","Huawei","Honor","Infinix","Tecno","Itel","Nokia","OnePlus","Motorola","Google","Sony","Nothing","Lenovo"];
+  $("fBrandSel").innerHTML = BRANDS.map(b => `<option value="${b}">${b}</option>`).join("") + '<option value="__other">أخرى (اكتب اسمها)</option>';
+  $("fBrandSel").onchange = () => $("fBrandOther").classList.toggle("hidden", $("fBrandSel").value !== "__other");
+  const slug = (brand, model) => (brand + "-" + model).toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, "-").replace(/^-|-$/g, "");
+
   function openModal(id) {
     editingId = id || null;
     const it = id ? items.find(x => x.id === id) : null;
     $("modalTitle").textContent = it ? "تعديل جهاز" : "إضافة جهاز";
-    $("fBrand").value = it?.brand || (activeBrand !== "الكل" ? activeBrand : "");
+    const brand = it?.brand || (activeBrand !== "الكل" ? activeBrand : "Apple");
+    if (BRANDS.includes(brand)) { $("fBrandSel").value = brand; $("fBrandOther").value = ""; }
+    else { $("fBrandSel").value = "__other"; $("fBrandOther").value = brand; }
+    $("fBrandSel").onchange();
     $("fModel").value = it?.model || "";
-    $("fStorage").value = it?.storage || "";
-    $("fCond").value = it?.condition || "ممتاز";
     $("fPrice").value = it?.price ?? "";
+    $("fQty").value = it ? (it.qty ?? 0) : 1;
     $("overlay").classList.remove("hidden");
   }
   const closeModal = () => $("overlay").classList.add("hidden");
@@ -218,24 +284,77 @@
   $("overlay").onclick = e => { if (e.target === $("overlay")) closeModal(); };
 
   $("saveBtn").onclick = async () => {
+    if (!canEdit) return;
+    const brand = $("fBrandSel").value === "__other" ? $("fBrandOther").value.trim() : $("fBrandSel").value;
+    const model = $("fModel").value.trim();
+    const priceTxt = $("fPrice").value.trim();
+    const qty = Number($("fQty").value);
+    if (!brand || !model) { alert("اكتب اسم الشركة والموديل"); return; }
+    if (priceTxt !== "" && !(Number(priceTxt) >= 0)) { alert("السعر غير صحيح"); return; }
+    if (!(qty >= 0)) { alert("اكتب الكمية"); return; }
+    const data = { brand, model, price: priceTxt === "" ? null : Number(priceTxt), qty, updatedAt: Date.now() };
+    const id = editingId || slug(brand, model);
+    if (!editingId && items.some(x => x.id === id)) { alert("الجهاز ده موجود بالفعل، عدّله من القايمة"); return; }
+    try { await setDoc(doc(db, COL, id), data); closeModal(); }
+    catch (e) { alert("فشل الحفظ: " + (e.code || e.message)); }
+  };
+
+  // ===== استيراد أجهزة شيت المخزن (مرة واحدة، مبيكررش الموجود) =====
+  const SEED = [{"brand":"Apple","model":"AirPods 3","price":null,"qty":1},{"brand":"Apple","model":"AirPods 4 (N/C)","price":null,"qty":1},{"brand":"Apple","model":"AirPods Pro","price":null,"qty":1},{"brand":"Apple","model":"Apple Pencil 2","price":null,"qty":1},{"brand":"Apple","model":"Apple Pencil 2 (T-C)","price":null,"qty":1},{"brand":"Apple","model":"Apple Watch Series 8","price":null,"qty":1},{"brand":"Apple","model":"Apple Watch Ultra 2","price":null,"qty":4},{"brand":"Apple","model":"iPad A16 128GB","price":null,"qty":1},{"brand":"Apple","model":"iPad A16 256GB","price":null,"qty":1},{"brand":"Apple","model":"iPad Pro 12in 256GB","price":null,"qty":1},{"brand":"Apple","model":"iPhone 11 Pro 256GB","price":null,"qty":1},{"brand":"Apple","model":"iPhone 11 Pro Max 64GB","price":null,"qty":1},{"brand":"Apple","model":"iPhone 12 256GB","price":null,"qty":2},{"brand":"Apple","model":"iPhone 12 Pro 256GB","price":null,"qty":6},{"brand":"Apple","model":"iPhone 12 Pro 512GB","price":null,"qty":2},{"brand":"Apple","model":"iPhone 12 Pro Max 256GB","price":null,"qty":4},{"brand":"Apple","model":"iPhone 13 128GB","price":null,"qty":7},{"brand":"Apple","model":"iPhone 13 Pro 256GB","price":null,"qty":3},{"brand":"Apple","model":"iPhone 13 Pro Max 128GB","price":null,"qty":2},{"brand":"Apple","model":"iPhone 13 Pro Max 256GB","price":null,"qty":3},{"brand":"Apple","model":"iPhone 14 Plus 128GB","price":null,"qty":1},{"brand":"Apple","model":"iPhone 14 Pro 256GB","price":null,"qty":2},{"brand":"Apple","model":"iPhone 14 Pro Max 256GB","price":null,"qty":1},{"brand":"Apple","model":"iPhone 14 Pro Max 512GB","price":null,"qty":1},{"brand":"Apple","model":"iPhone 15 128GB","price":null,"qty":1},{"brand":"Apple","model":"iPhone 15 Pro 256GB","price":null,"qty":1},{"brand":"Apple","model":"iPhone 15 Pro Max 256GB","price":null,"qty":4},{"brand":"Apple","model":"iPhone 16 Pro Max 256GB","price":null,"qty":9},{"brand":"Apple","model":"iPhone 16e 128GB","price":null,"qty":1},{"brand":"Apple","model":"iPhone 17 256GB","price":null,"qty":1},{"brand":"Apple","model":"iPhone 17 Pro 256GB","price":null,"qty":2},{"brand":"Apple","model":"iPhone 17 Pro Max 256GB","price":null,"qty":9},{"brand":"Apple","model":"iPhone 17 Pro Max 512GB","price":null,"qty":3},{"brand":"Apple","model":"iPhone 18 Pro Max 256GB","price":null,"qty":1},{"brand":"Apple","model":"iPhone Air 256GB","price":null,"qty":1},{"brand":"Apple","model":"iPhone X 256GB","price":null,"qty":1},{"brand":"Apple","model":"iPhone XR 128GB","price":null,"qty":3},{"brand":"Apple","model":"iPhone XS Max 256GB","price":null,"qty":2},{"brand":"Apple","model":"iPhone XS Max 64GB","price":null,"qty":1},{"brand":"Honor","model":"600 Pro","price":null,"qty":1},{"brand":"Honor","model":"Band 10","price":null,"qty":1},{"brand":"Honor","model":"Earbuds Open","price":null,"qty":1},{"brand":"Honor","model":"Magic V5","price":null,"qty":1},{"brand":"Honor","model":"Pad X9a SIM","price":null,"qty":1},{"brand":"Honor","model":"Play 20A 4/128","price":null,"qty":1},{"brand":"Honor","model":"X5c 64GB","price":null,"qty":1},{"brand":"Honor","model":"X7e 6/128","price":null,"qty":1},{"brand":"Honor","model":"X9d 8/256","price":null,"qty":1},{"brand":"Honor","model":"X9e Pro 8/256","price":null,"qty":1},{"brand":"Huawei","model":"FreeClip","price":null,"qty":1},{"brand":"Huawei","model":"M-Pencil","price":null,"qty":4},{"brand":"Huawei","model":"Mate 30 256GB","price":null,"qty":1},{"brand":"Huawei","model":"MatePad 11.5 8/256","price":null,"qty":1},{"brand":"Huawei","model":"MatePad 11.5 8/256 Paper","price":null,"qty":1},{"brand":"Huawei","model":"MatePad 11.5S 8/256","price":null,"qty":1},{"brand":"Huawei","model":"MatePad 12X 12/256","price":null,"qty":1},{"brand":"Huawei","model":"Nova Y74","price":null,"qty":1},{"brand":"Huawei","model":"Nova Y74 8/256","price":null,"qty":2},{"brand":"Huawei","model":"Watch GT 6 46mm","price":null,"qty":1},{"brand":"Infinix","model":"Hot 9 Play 64GB","price":null,"qty":1},{"brand":"Infinix","model":"Smart 20 4/128","price":null,"qty":1},{"brand":"Nokia","model":"110","price":null,"qty":1},{"brand":"Oppo","model":"A38 4/128","price":null,"qty":1},{"brand":"Oppo","model":"A6 6/128","price":null,"qty":1},{"brand":"Oppo","model":"A6 Pro 4G","price":null,"qty":2},{"brand":"Oppo","model":"A6 Pro 5G","price":null,"qty":1},{"brand":"Oppo","model":"A6 Pro 5G 8/256","price":null,"qty":1},{"brand":"Oppo","model":"A6 Pro 8/256","price":null,"qty":1},{"brand":"Oppo","model":"A6x 4/128","price":null,"qty":1},{"brand":"Oppo","model":"A77s","price":null,"qty":1},{"brand":"Oppo","model":"Find X9 Pro","price":null,"qty":1},{"brand":"Oppo","model":"Find X9 Pro 16/512","price":null,"qty":1},{"brand":"Oppo","model":"Reno 11F 5G 8/256","price":null,"qty":1},{"brand":"Oppo","model":"Reno 11F 8/256","price":null,"qty":1},{"brand":"Oppo","model":"Reno 14 Pro 12/512","price":null,"qty":1},{"brand":"Oppo","model":"Reno 15 12/256","price":null,"qty":1},{"brand":"Oppo","model":"Reno 15 12/512","price":null,"qty":1},{"brand":"Oppo","model":"Reno 15 Pro 12/512","price":null,"qty":1},{"brand":"Oppo","model":"Reno 15F 12/256","price":null,"qty":1},{"brand":"Oppo","model":"Reno 15F 8/256","price":null,"qty":1},{"brand":"Oppo","model":"Reno 2 256GB","price":null,"qty":1},{"brand":"Realme","model":"C100i 4/128","price":null,"qty":1},{"brand":"Realme","model":"C71 6/128","price":null,"qty":1},{"brand":"Realme","model":"Note 60 8/256","price":null,"qty":1},{"brand":"Samsung","model":"Galaxy A07 6/128","price":null,"qty":1},{"brand":"Samsung","model":"Galaxy A13","price":null,"qty":1},{"brand":"Samsung","model":"Galaxy A13 4/128","price":null,"qty":1},{"brand":"Samsung","model":"Galaxy A27 8/256","price":null,"qty":1},{"brand":"Samsung","model":"Galaxy A36 8/256","price":null,"qty":2},{"brand":"Samsung","model":"Galaxy A57 12/512","price":null,"qty":1},{"brand":"Samsung","model":"Galaxy Buds Plus","price":null,"qty":1},{"brand":"Samsung","model":"Galaxy Note 20 Ultra","price":null,"qty":1},{"brand":"Samsung","model":"Galaxy S24 Ultra 12/512","price":null,"qty":1},{"brand":"Samsung","model":"Galaxy S25 Ultra 12/256","price":null,"qty":1},{"brand":"Samsung","model":"Galaxy S25 Ultra 12/512","price":null,"qty":3},{"brand":"Samsung","model":"Galaxy Tab A6","price":null,"qty":1},{"brand":"Samsung","model":"Galaxy Z Fold 3 256GB","price":null,"qty":1},{"brand":"Samsung","model":"Galaxy Z Fold 5 12/512","price":null,"qty":3},{"brand":"Samsung","model":"Galaxy Z Fold 6 12/256","price":null,"qty":1},{"brand":"Tecno","model":"Spark 30 8/256","price":null,"qty":1},{"brand":"Vivo","model":"V70 5G 12/512","price":null,"qty":1},{"brand":"Vivo","model":"Y05 4/128","price":null,"qty":2},{"brand":"Vivo","model":"Y11d 4/128","price":null,"qty":2},{"brand":"Vivo","model":"Y11d 6/128","price":null,"qty":2},{"brand":"Vivo","model":"Y500 6/256","price":null,"qty":1},{"brand":"Vivo","model":"Y500 8/256","price":null,"qty":1},{"brand":"Xiaomi","model":"Pad 2 8/256","price":null,"qty":1},{"brand":"Xiaomi","model":"Redmi 13 256GB","price":null,"qty":1},{"brand":"أخرى","model":"Meta S3","price":null,"qty":1},{"brand":"أخرى","model":"Note 17 6/256","price":null,"qty":1},{"brand":"أخرى","model":"Pand 11","price":null,"qty":1},{"brand":"أخرى","model":"Watch 5 Active","price":null,"qty":1}];
+
+  $("importBtn").onclick = async () => {
     if (!isAdmin) return;
-    const data = {
-      brand: $("fBrand").value.trim(),
-      model: $("fModel").value.trim(),
-      storage: $("fStorage").value.trim(),
-      condition: $("fCond").value,
-      price: Number($("fPrice").value),
-      updatedAt: Date.now()
-    };
-    if (!data.brand || !data.model || !(data.price >= 0) || $("fPrice").value === "") {
-      alert("اكتب الشركة والموديل والسعر");
-      return;
-    }
+    const have = new Set(items.map(i => i.id));
+    const todo = SEED.filter(x => !have.has(slug(x.brand, x.model)));
+    if (!todo.length) { alert("كل الأجهزة موجودة بالفعل"); return; }
+    if (!confirm(`هيتضاف ${todo.length} صنف من شيت المخزن (الأسعار فاضية لحد ما تحددها). نكمّل؟`)) return;
     try {
-      if (editingId) await setDoc(doc(db, COL, editingId), data);
-      else await addDoc(collection(db, COL), data);
-      closeModal();
-    } catch (e) { alert("فشل الحفظ: " + (e.code || e.message)); }
+      for (let i = 0; i < todo.length; i += 400) {
+        const batch = writeBatch(db);
+        todo.slice(i, i + 400).forEach(x => batch.set(doc(db, COL, slug(x.brand, x.model)),
+          { brand: x.brand, model: x.model, price: null, qty: x.qty, updatedAt: Date.now() }));
+        await batch.commit();
+      }
+      alert("تم الاستيراد ✅");
+    } catch (e) { alert("فشل الاستيراد: " + (e.code || e.message)); }
+  };
+
+  // ===== إدارة الأعضاء (للأدمن فقط) =====
+  const ROLE_LABEL = { viewer: "مشاهدة فقط", editor: "مشاهدة وتعديل" };
+
+  function renderMembers() {
+    if (!members.length) { $("membersList").innerHTML = '<div class="empty" style="padding:20px 0">لسه مفيش أعضاء</div>'; return; }
+    $("membersList").innerHTML = members.map(m => `
+      <div class="mrow ${m.active === false ? "off" : ""}">
+        <span class="em">${esc(m.id)}</span>
+        <select data-role="${esc(m.id)}">
+          ${Object.entries(ROLE_LABEL).map(([k, v]) => `<option value="${k}" ${m.role === k ? "selected" : ""}>${v}</option>`).join("")}
+        </select>
+        <button class="btn" data-toggle="${esc(m.id)}">${m.active === false ? "تفعيل" : "إيقاف"}</button>
+        <button class="btn danger" data-rm="${esc(m.id)}">حذف</button>
+      </div>`).join("");
+    $("membersList").querySelectorAll("[data-role]").forEach(sel => sel.onchange = () =>
+      setDoc(doc(db, "members", sel.dataset.role), { role: sel.value }, { merge: true }));
+    $("membersList").querySelectorAll("[data-toggle]").forEach(b => b.onclick = () => {
+      const m = members.find(x => x.id === b.dataset.toggle);
+      setDoc(doc(db, "members", m.id), { active: m.active === false }, { merge: true });
+    });
+    $("membersList").querySelectorAll("[data-rm]").forEach(b => b.onclick = () => {
+      if (confirm("تحذف العضو ده؟")) deleteDoc(doc(db, "members", b.dataset.rm));
+    });
+  }
+
+  $("membersBtn").onclick = () => $("membersOverlay").classList.remove("hidden");
+  $("mCloseBtn").onclick = () => $("membersOverlay").classList.add("hidden");
+  $("membersOverlay").onclick = e => { if (e.target === $("membersOverlay")) $("membersOverlay").classList.add("hidden"); };
+
+  $("mAddBtn").onclick = async () => {
+    const email = $("mEmail").value.trim().toLowerCase();
+    if (!email.includes("@")) { alert("اكتب إيميل صحيح"); return; }
+    try {
+      await setDoc(doc(db, "members", email), { email, role: $("mRole").value, active: true, addedAt: Date.now() });
+      $("mEmail").value = "";
+    } catch (e) { alert("فشلت الإضافة: " + (e.code || e.message)); }
   };
 </script>
 </body>
