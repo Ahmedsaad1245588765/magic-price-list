@@ -1,1 +1,242 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>أسعار الموبايلات المستعملة</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{--primary:#1a2a4a;--accent:#ff8a3d;--bg:#f4f6fa;--card:#fff;--text:#1e2635;--muted:#8a93a6;--border:#e9edf3;--danger:#e0524b;--success:#1fa971;--shadow:0 4px 18px rgba(23,35,66,.07)}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:'Cairo','Segoe UI',Tahoma,Arial,sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+  header{background:linear-gradient(125deg,#1a2a4a,#24365f 60%,#2f2158);color:#fff;padding:16px 22px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;position:sticky;top:0;z-index:50}
+  header h1{margin:0;font-size:19px;font-weight:800}
+  #userBox{display:flex;align-items:center;gap:10px;font-size:13px}
+  .btn{font-family:inherit;font-weight:700;cursor:pointer;border-radius:10px;border:1px solid var(--border);padding:9px 18px;font-size:14px;background:#fff;color:var(--text)}
+  .btn.primary{background:linear-gradient(120deg,var(--accent),#ffb17a);color:#fff;border:none}
+  .btn.danger{background:#fdecea;color:var(--danger);border-color:#f7c9c5}
+  .btn.ghost{background:transparent;color:#fff;border-color:rgba(255,255,255,.4);border-radius:20px;padding:6px 14px;font-size:13px}
+  #loginScreen{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:85vh;text-align:center;padding:20px}
+  #loginScreen h2{font-size:26px;font-weight:800;color:var(--primary);margin:0 0 8px}
+  #loginScreen p{color:var(--muted);margin:0 0 24px}
+  #loginMsg{color:var(--danger);margin-top:14px;font-size:13px;min-height:18px}
+  main{max-width:1000px;margin:0 auto;padding:16px 16px 50px}
+  .controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+  .controls input[type=search]{flex:1;min-width:200px;padding:11px 14px;border:1px solid var(--border);border-radius:12px;font-family:inherit;font-size:14px}
+  .chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:14px}
+  .chip{flex:0 0 auto;padding:8px 18px;border-radius:20px;background:#fff;border:1px solid var(--border);font-family:inherit;font-weight:700;font-size:13.5px;color:var(--muted);cursor:pointer;white-space:nowrap}
+  .chip.active{background:linear-gradient(120deg,var(--accent),#ffb17a);color:#fff;border-color:transparent}
+  .brand-block{background:var(--card);border-radius:16px;box-shadow:var(--shadow);margin-bottom:16px;overflow:hidden}
+  .brand-block h3{margin:0;padding:12px 18px;background:#eef2ff;color:var(--primary);font-size:16px;display:flex;justify-content:space-between}
+  table{width:100%;border-collapse:collapse}
+  th,td{padding:11px 14px;text-align:right;border-bottom:1px solid var(--border);font-size:14px}
+  th{color:var(--muted);font-size:12.5px;font-weight:600}
+  tr:last-child td{border-bottom:none}
+  .price{font-weight:800;color:var(--success);white-space:nowrap}
+  .cond{font-size:12px;font-weight:700;padding:3px 10px;border-radius:10px;background:#f1f3f8}
+  .empty{text-align:center;color:var(--muted);padding:50px 0}
+  .actions{white-space:nowrap}
+  .actions button{padding:5px 11px;font-size:12px;margin-inline-start:4px}
+  .hidden{display:none!important}
+  .overlay{position:fixed;inset:0;background:rgba(10,20,40,.5);display:flex;align-items:center;justify-content:center;z-index:100;padding:16px}
+  .modal{background:#fff;border-radius:16px;padding:22px;width:100%;max-width:420px;max-height:92vh;overflow:auto}
+  .modal h3{margin:0 0 14px}
+  .modal label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}
+  .modal input,.modal select{width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:10px;font-family:inherit;font-size:14px}
+  .modal .row{display:flex;gap:10px;margin-top:18px}
+  .modal .row .btn{flex:1}
+  @media(max-width:600px){th:nth-child(3),td:nth-child(3){display:none}}
+</style>
+</head>
+<body>
 
+<header>
+  <h1>📱 أسعار الموبايلات المستعملة</h1>
+  <div id="userBox" class="hidden">
+    <span id="userEmail"></span>
+    <button class="btn ghost" id="signOutBtn">خروج</button>
+  </div>
+</header>
+
+<section id="loginScreen">
+  <h2>أسعار الموبايلات المستعملة</h2>
+  <p>سجّل دخول بحساب جوجل علشان تشوف الأسعار</p>
+  <button class="btn primary" id="signInBtn">تسجيل الدخول بجوجل</button>
+  <div id="loginMsg"></div>
+</section>
+
+<main id="app" class="hidden">
+  <div class="controls">
+    <input type="search" id="search" placeholder="ابحث باسم الموبايل...">
+    <button class="btn primary admin-only hidden" id="addBtn">+ إضافة جهاز</button>
+  </div>
+  <div class="chips" id="chips"></div>
+  <div id="list"></div>
+</main>
+
+<div class="overlay hidden" id="overlay">
+  <div class="modal">
+    <h3 id="modalTitle">إضافة جهاز</h3>
+    <label>الشركة</label>
+    <input id="fBrand" list="brandList" placeholder="مثال: Samsung">
+    <datalist id="brandList"></datalist>
+    <label>الموديل</label>
+    <input id="fModel" placeholder="مثال: Galaxy S21">
+    <label>المساحة</label>
+    <input id="fStorage" placeholder="مثال: 128GB">
+    <label>الحالة</label>
+    <select id="fCond">
+      <option>ممتاز</option><option>جيد جدًا</option><option>جيد</option><option>مقبول</option>
+    </select>
+    <label>السعر (جنيه)</label>
+    <input id="fPrice" type="number" inputmode="numeric" min="0">
+    <div class="row">
+      <button class="btn primary" id="saveBtn">حفظ</button>
+      <button class="btn" id="cancelBtn">إلغاء</button>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
+  import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
+    from "https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js";
+  import { getFirestore, collection, onSnapshot, addDoc, setDoc, deleteDoc, doc }
+    from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyAJo6uPyjzWB0KexX9LiIx-8SGPQzrSOEg",
+    authDomain: "magic-price-list.firebaseapp.com",
+    projectId: "magic-price-list",
+    storageBucket: "magic-price-list.firebasestorage.app",
+    messagingSenderId: "950313056936",
+    appId: "1:950313056936:web:a887ff76ca16094bf9e09d"
+  };
+
+  // الأدمن الوحيد اللي يقدر يعدل
+  const ADMIN_EMAIL = "ahmedsaad13k@gmail.com";
+
+  const app = initializeApp(firebaseConfig);
+  const auth = getAuth(app);
+  const db = getFirestore(app);
+  const COL = "used_phones";
+
+  const $ = id => document.getElementById(id);
+  let isAdmin = false, items = [], activeBrand = "الكل", editingId = null, unsub = null;
+
+  const fmt = n => Number(n || 0).toLocaleString("ar-EG");
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+  $("signInBtn").onclick = async () => {
+    $("loginMsg").textContent = "";
+    try { await signInWithPopup(auth, new GoogleAuthProvider()); }
+    catch (e) { $("loginMsg").textContent = "فشل تسجيل الدخول: " + (e.code || e.message); }
+  };
+  $("signOutBtn").onclick = () => signOut(auth);
+
+  onAuthStateChanged(auth, user => {
+    if (unsub) { unsub(); unsub = null; }
+    if (!user) {
+      isAdmin = false; items = [];
+      $("loginScreen").classList.remove("hidden");
+      $("app").classList.add("hidden");
+      $("userBox").classList.add("hidden");
+      return;
+    }
+    isAdmin = (user.email || "").toLowerCase() === ADMIN_EMAIL;
+    $("userEmail").textContent = user.email;
+    $("userBox").classList.remove("hidden");
+    $("loginScreen").classList.add("hidden");
+    $("app").classList.remove("hidden");
+    document.querySelectorAll(".admin-only").forEach(el => el.classList.toggle("hidden", !isAdmin));
+    unsub = onSnapshot(collection(db, COL), snap => {
+      items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      render();
+    }, err => {
+      $("list").innerHTML = `<div class="empty">مش قادر أقرا البيانات (${esc(err.code)}). اتأكد من قواعد Firestore.</div>`;
+    });
+  });
+
+  function render() {
+    const brands = [...new Set(items.map(i => i.brand).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    if (activeBrand !== "الكل" && !brands.includes(activeBrand)) activeBrand = "الكل";
+
+    $("chips").innerHTML = ["الكل", ...brands].map(b =>
+      `<button class="chip ${b === activeBrand ? "active" : ""}" data-b="${esc(b)}">${esc(b)}</button>`).join("");
+    $("chips").querySelectorAll(".chip").forEach(c => c.onclick = () => { activeBrand = c.dataset.b; render(); });
+    $("brandList").innerHTML = brands.map(b => `<option value="${esc(b)}">`).join("");
+
+    const q = $("search").value.trim().toLowerCase();
+    const shown = items.filter(i =>
+      (activeBrand === "الكل" || i.brand === activeBrand) &&
+      (!q || `${i.brand} ${i.model} ${i.storage}`.toLowerCase().includes(q)));
+
+    if (!shown.length) {
+      $("list").innerHTML = `<div class="empty">${items.length ? "مفيش نتائج" : "لسه مفيش أجهزة مضافة"}</div>`;
+      return;
+    }
+    const byBrand = {};
+    shown.forEach(i => (byBrand[i.brand || "أخرى"] ||= []).push(i));
+
+    $("list").innerHTML = Object.keys(byBrand).sort((a, b) => a.localeCompare(b)).map(b => {
+      const rows = byBrand[b].sort((x, y) => (x.model || "").localeCompare(y.model || "") || (x.price - y.price))
+        .map(i => `<tr>
+          <td>${esc(i.model)}</td>
+          <td>${esc(i.storage)}</td>
+          <td><span class="cond">${esc(i.condition)}</span></td>
+          <td class="price">${fmt(i.price)} ج</td>
+          ${isAdmin ? `<td class="actions"><button class="btn" data-edit="${i.id}">تعديل</button><button class="btn danger" data-del="${i.id}">حذف</button></td>` : ""}
+        </tr>`).join("");
+      return `<div class="brand-block"><h3><span>${esc(b)}</span><span>${byBrand[b].length}</span></h3>
+        <table><thead><tr><th>الموديل</th><th>المساحة</th><th>الحالة</th><th>السعر</th>${isAdmin ? "<th></th>" : ""}</tr></thead>
+        <tbody>${rows}</tbody></table></div>`;
+    }).join("");
+
+    if (isAdmin) {
+      $("list").querySelectorAll("[data-edit]").forEach(b => b.onclick = () => openModal(b.dataset.edit));
+      $("list").querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+        if (confirm("متأكد إنك عايز تحذف الجهاز ده؟")) await deleteDoc(doc(db, COL, b.dataset.del));
+      });
+    }
+  }
+  $("search").oninput = render;
+
+  function openModal(id) {
+    editingId = id || null;
+    const it = id ? items.find(x => x.id === id) : null;
+    $("modalTitle").textContent = it ? "تعديل جهاز" : "إضافة جهاز";
+    $("fBrand").value = it?.brand || (activeBrand !== "الكل" ? activeBrand : "");
+    $("fModel").value = it?.model || "";
+    $("fStorage").value = it?.storage || "";
+    $("fCond").value = it?.condition || "ممتاز";
+    $("fPrice").value = it?.price ?? "";
+    $("overlay").classList.remove("hidden");
+  }
+  const closeModal = () => $("overlay").classList.add("hidden");
+  $("addBtn").onclick = () => openModal(null);
+  $("cancelBtn").onclick = closeModal;
+  $("overlay").onclick = e => { if (e.target === $("overlay")) closeModal(); };
+
+  $("saveBtn").onclick = async () => {
+    if (!isAdmin) return;
+    const data = {
+      brand: $("fBrand").value.trim(),
+      model: $("fModel").value.trim(),
+      storage: $("fStorage").value.trim(),
+      condition: $("fCond").value,
+      price: Number($("fPrice").value),
+      updatedAt: Date.now()
+    };
+    if (!data.brand || !data.model || !(data.price >= 0) || $("fPrice").value === "") {
+      alert("اكتب الشركة والموديل والسعر");
+      return;
+    }
+    try {
+      if (editingId) await setDoc(doc(db, COL, editingId), data);
+      else await addDoc(collection(db, COL), data);
+      closeModal();
+    } catch (e) { alert("فشل الحفظ: " + (e.code || e.message)); }
+  };
+</script>
+</body>
+</html>
