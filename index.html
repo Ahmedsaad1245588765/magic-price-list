@@ -54,6 +54,19 @@
   .addm{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
   .addm input{flex:1;min-width:180px;direction:ltr}
   .addm select{width:auto}
+  @media (max-width:600px){
+    header{padding:12px 14px}
+    main{padding:12px 10px 40px}
+    table,tbody{display:block}
+    thead{display:none}
+    tr{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--border)}
+    tr:last-child{border-bottom:none}
+    td{display:block;padding:0;border:none}
+    td:first-child{flex:0 0 100%;font-weight:700;overflow-wrap:anywhere}
+    td.price{flex:1}
+    td.actions{flex:0 0 100%;display:flex;gap:8px}
+    .actions button{flex:1;padding:8px;margin:0}
+  }
 </style>
 </head>
 <body>
@@ -123,7 +136,7 @@
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
   import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
     from "https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js";
-  import { getFirestore, collection, onSnapshot, addDoc, setDoc, deleteDoc, doc, getDoc, writeBatch }
+  import { getFirestore, collection, onSnapshot, addDoc, setDoc, deleteDoc, doc, getDoc, getDocsFromServer, runTransaction, writeBatch }
     from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
 
   const firebaseConfig = {
@@ -144,7 +157,7 @@
   const COL = "used_phones";
 
   const $ = id => document.getElementById(id);
-  let isAdmin = false, canEdit = false, members = [], membersUnsub = null, items = [], activeBrand = "الكل", editingId = null, unsub = null;
+  let isAdmin = false, canEdit = false, openedQty = 0, members = [], membersUnsub = null, items = [], activeBrand = "الكل", editingId = null, unsub = null;
 
   const fmt = n => Number(n || 0).toLocaleString("ar-EG");
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -155,6 +168,9 @@
     catch (e) { $("loginMsg").textContent = "فشل تسجيل الدخول: " + (e.code || e.message); }
   };
   $("signOutBtn").onclick = () => signOut(auth);
+
+  const fail = (what, e) => alert(what + ": " + (e.code || e.message));
+  const live = () => items.filter(i => !i.deleted);
 
   async function deny(msg) {
     await signOut(auth);
@@ -201,12 +217,12 @@
       membersUnsub = onSnapshot(collection(db, "members"), snap => {
         members = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => a.id.localeCompare(b.id));
         renderMembers();
-      });
+      }, e => fail("مش قادر أقرا الأعضاء", e));
     }
   });
 
   function render() {
-    const brands = [...new Set(items.map(i => i.brand).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    const brands = [...new Set(live().map(i => i.brand).filter(Boolean))].sort((a, b) => a.localeCompare(b));
     if (activeBrand !== "الكل" && !brands.includes(activeBrand)) activeBrand = "الكل";
 
     $("chips").innerHTML = ["الكل", ...brands].map(b =>
@@ -214,12 +230,12 @@
     $("chips").querySelectorAll(".chip").forEach(c => c.onclick = () => { activeBrand = c.dataset.b; render(); });
 
     const q = $("search").value.trim().toLowerCase();
-    const shown = items.filter(i =>
+    const shown = live().filter(i =>
       (activeBrand === "الكل" || i.brand === activeBrand) &&
-      (!q || `${i.brand} ${i.model} ${i.storage}`.toLowerCase().includes(q)));
+      (!q || `${i.brand} ${i.model}`.toLowerCase().includes(q)));
 
     if (!shown.length) {
-      $("list").innerHTML = `<div class="empty">${items.length ? "مفيش نتائج" : "لسه مفيش أجهزة مضافة"}</div>`;
+      $("list").innerHTML = `<div class="empty">${live().length ? "مفيش نتائج" : "لسه مفيش أجهزة مضافة"}</div>`;
       return;
     }
     const byBrand = {};
@@ -230,7 +246,7 @@
         .map(i => {
           const q = Number(i.qty || 0);
           const qtyCell = canEdit
-            ? `<button class="btn" data-q="${i.id}" data-d="-1">−</button> <b style="margin:0 6px">${q}</b> <button class="btn" data-q="${i.id}" data-d="1">+</button>`
+            ? `<button class="btn" data-q="${esc(i.id)}" data-d="-1">−</button> <b style="margin:0 6px">${q}</b> <button class="btn" data-q="${esc(i.id)}" data-d="1">+</button>`
             : (q > 0 ? `<b>${q}</b>` : `<span style="color:var(--danger);font-weight:700">نفذ</span>`);
           const priceCell = (i.price !== null && i.price !== undefined && i.price !== "")
             ? `${fmt(i.price)} ج` : `<span style="color:var(--muted);font-weight:400">لسه متحددش</span>`;
@@ -238,7 +254,7 @@
           <td>${esc(i.model)}</td>
           <td class="price">${priceCell}</td>
           <td>${qtyCell}</td>
-          ${canEdit ? `<td class="actions"><button class="btn" data-edit="${i.id}">تعديل</button><button class="btn danger" data-del="${i.id}">حذف</button></td>` : ""}
+          ${canEdit ? `<td class="actions"><button class="btn" data-edit="${esc(i.id)}">تعديل</button><button class="btn danger" data-del="${esc(i.id)}">حذف</button></td>` : ""}
         </tr>`;
         }).join("");
       return `<div class="brand-block"><h3><span>${esc(b)}</span><span>${byBrand[b].length}</span></h3>
@@ -247,23 +263,36 @@
     }).join("");
 
     if (canEdit) {
-      $("list").querySelectorAll("[data-q]").forEach(b => b.onclick = () => {
-        const it = items.find(x => x.id === b.dataset.q);
-        const q = Math.max(0, Number(it.qty || 0) + Number(b.dataset.d));
-        setDoc(doc(db, COL, it.id), { qty: q, updatedAt: Date.now() }, { merge: true });
-      });
+      $("list").querySelectorAll("[data-q]").forEach(b => b.onclick = () => changeQty(b.dataset.q, Number(b.dataset.d)));
       $("list").querySelectorAll("[data-edit]").forEach(b => b.onclick = () => openModal(b.dataset.edit));
       $("list").querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
-        if (confirm("متأكد إنك عايز تحذف الجهاز ده؟")) await deleteDoc(doc(db, COL, b.dataset.del));
+        if (!confirm("متأكد إنك عايز تحذف الجهاز ده؟")) return;
+        // حذف مخفي: علشان الاستيراد ميرجّعوش تاني
+        try { await setDoc(doc(db, COL, b.dataset.del), { deleted: true, updatedAt: Date.now() }, { merge: true }); }
+        catch (e) { fail("فشل الحذف", e); }
       });
     }
   }
   $("search").oninput = render;
 
+  // بيقرا الكمية الحالية من السيرفر قبل ما يعدلها، علشان مفيش تعديل يضيع
+  async function changeQty(id, delta) {
+    try {
+      await runTransaction(db, async tx => {
+        const ref = doc(db, COL, id);
+        const snap = await tx.get(ref);
+        if (!snap.exists() || snap.data().deleted) return;
+        tx.update(ref, { qty: Math.max(0, Number(snap.data().qty || 0) + delta), updatedAt: Date.now() });
+      });
+    } catch (e) { fail("فشل تعديل الكمية", e); }
+  }
+
   const BRANDS = ["Apple","Samsung","Xiaomi","Oppo","Vivo","Realme","Huawei","Honor","Infinix","Tecno","Itel","Nokia","OnePlus","Motorola","Google","Sony","Nothing","Lenovo"];
   $("fBrandSel").innerHTML = BRANDS.map(b => `<option value="${b}">${b}</option>`).join("") + '<option value="__other">أخرى (اكتب اسمها)</option>';
   $("fBrandSel").onchange = () => $("fBrandOther").classList.toggle("hidden", $("fBrandSel").value !== "__other");
-  const slug = (brand, model) => (brand + "-" + model).toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, "-").replace(/^-|-$/g, "");
+  const slug = (brand, model) => (brand + "-" + model).toLowerCase().replace(/\+/g, " plus ").replace(/[^a-z0-9\u0600-\u06ff]+/g, "-").replace(/^-|-$/g, "");
+
+  const nameKey = (brand, model) => `${brand}|${model}`.toLowerCase().replace(/\s+/g, " ").trim();
 
   function openModal(id) {
     editingId = id || null;
@@ -276,6 +305,7 @@
     $("fModel").value = it?.model || "";
     $("fPrice").value = it?.price ?? "";
     $("fQty").value = it ? (it.qty ?? 0) : 1;
+    openedQty = Number($("fQty").value);
     $("overlay").classList.remove("hidden");
   }
   const closeModal = () => $("overlay").classList.add("hidden");
@@ -292,11 +322,32 @@
     if (!brand || !model) { alert("اكتب اسم الشركة والموديل"); return; }
     if (priceTxt !== "" && !(Number(priceTxt) >= 0)) { alert("السعر غير صحيح"); return; }
     if (!(qty >= 0)) { alert("اكتب الكمية"); return; }
+    const key = nameKey(brand, model);
+    if (live().some(x => x.id !== editingId && nameKey(x.brand, x.model) === key)) { alert("الجهاز ده موجود بالفعل، عدّله من القايمة"); return; }
     const data = { brand, model, price: priceTxt === "" ? null : Number(priceTxt), qty, updatedAt: Date.now() };
-    const id = editingId || slug(brand, model);
-    if (!editingId && items.some(x => x.id === id)) { alert("الجهاز ده موجود بالفعل، عدّله من القايمة"); return; }
-    try { await setDoc(doc(db, COL, id), data); closeModal(); }
-    catch (e) { alert("فشل الحفظ: " + (e.code || e.message)); }
+    const editing = editingId, before = openedQty;
+    $("saveBtn").disabled = true;
+    try {
+      await runTransaction(db, async tx => {
+        let ref = doc(db, COL, editing || slug(brand, model));
+        const snap = await tx.get(ref);
+        const old = snap.exists() ? snap.data() : null;
+        if (editing) {
+          if (!old || old.deleted) throw new Error("الجهاز ده اتحذف");
+          const current = Number(old.qty || 0);
+          // لو مغيرتش الكمية، سيب اللي على السيرفر زي ما هو
+          if (qty === before) data.qty = current;
+          else if (current !== before) throw new Error(`الكمية اتغيرت وانت بتعدل وبقت ${current}. اقفل النافذة وافتحها تاني`);
+        } else if (old && !old.deleted) {
+          if (nameKey(old.brand, old.model) === key) throw new Error("الجهاز ده موجود بالفعل");
+          ref = doc(collection(db, COL)); // نفس المعرّف لموديل تاني
+        }
+        tx.set(ref, data);
+      });
+      closeModal();
+    }
+    catch (e) { fail("فشل الحفظ", e); }
+    finally { $("saveBtn").disabled = false; }
   };
 
   // ===== استيراد أجهزة شيت المخزن (مرة واحدة، مبيكررش الموجود) =====
@@ -304,8 +355,17 @@
 
   $("importBtn").onclick = async () => {
     if (!isAdmin) return;
-    const have = new Set(items.map(i => i.id));
-    const todo = SEED.filter(x => !have.has(slug(x.brand, x.model)));
+    let existing;
+    // لازم قراءة من السيرفر نفسه قبل الاستيراد، علشان مفيش حاجة تتكتب فوقها
+    try { existing = (await getDocsFromServer(collection(db, COL))).docs; }
+    catch (e) { fail("مش قادر أقرا الأجهزة الحالية، الاستيراد اتلغى", e); return; }
+    const have = new Set();
+    existing.forEach(d => {
+      const x = d.data();
+      have.add(d.id);
+      have.add(nameKey(x.brand, x.model));
+    });
+    const todo = SEED.filter(x => !have.has(slug(x.brand, x.model)) && !have.has(nameKey(x.brand, x.model)));
     if (!todo.length) { alert("كل الأجهزة موجودة بالفعل"); return; }
     if (!confirm(`هيتضاف ${todo.length} صنف من شيت المخزن (الأسعار فاضية لحد ما تحددها). نكمّل؟`)) return;
     try {
@@ -334,13 +394,15 @@
         <button class="btn danger" data-rm="${esc(m.id)}">حذف</button>
       </div>`).join("");
     $("membersList").querySelectorAll("[data-role]").forEach(sel => sel.onchange = () =>
-      setDoc(doc(db, "members", sel.dataset.role), { role: sel.value }, { merge: true }));
+      setDoc(doc(db, "members", sel.dataset.role), { role: sel.value }, { merge: true })
+        .catch(e => { fail("فشل تغيير الصلاحية", e); renderMembers(); }));
     $("membersList").querySelectorAll("[data-toggle]").forEach(b => b.onclick = () => {
       const m = members.find(x => x.id === b.dataset.toggle);
-      setDoc(doc(db, "members", m.id), { active: m.active === false }, { merge: true });
+      setDoc(doc(db, "members", m.id), { active: m.active === false }, { merge: true })
+        .catch(e => fail("فشل تغيير حالة العضو", e));
     });
     $("membersList").querySelectorAll("[data-rm]").forEach(b => b.onclick = () => {
-      if (confirm("تحذف العضو ده؟")) deleteDoc(doc(db, "members", b.dataset.rm));
+      if (confirm("تحذف العضو ده؟")) deleteDoc(doc(db, "members", b.dataset.rm)).catch(e => fail("فشل حذف العضو", e));
     });
   }
 
