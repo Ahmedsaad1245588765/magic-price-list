@@ -778,8 +778,10 @@
     r.unit = (r.code && it?.units?.find(u => codeOf(u) === r.code.toLowerCase())) || "";
   }
   const moveId = r => "imp-" + encodeURIComponent(`${r.type}|${r.date}|${r.name}`).replace(/\./g, "_").slice(0, 700);
-  const bought = r => r.type === "sale" && r.code && rows.find(x => x !== r && (x.on || x.done) && x.type === "buy" && x.code === r.code && x.date <= r.date);
-  const sameType = r => r.code && rows.find(x => x !== r && x.type === r.type && x.code.toLowerCase() === r.code.toLowerCase());
+  // نفس السريال في جهازين مختلفين مش غلط: بيظهر تحذير بس، والمنع بيبقى لو نفس الموديل كمان
+  const rowModel = r => modelKey(parseName(r.name).model);
+  const bought = r => r.type === "sale" && r.code && rows.find(x => x !== r && (x.on || x.done) && x.type === "buy" && x.code === r.code && rowModel(x) === rowModel(r) && x.date <= r.date);
+  const sameType = r => r.code && rows.find(x => x !== r && x.type === r.type && x.code.toLowerCase() === r.code.toLowerCase() && rowModel(x) === rowModel(r));
   // كل الأجهزة اللي ليها نفس السريال: في الملف وفي المخزون وفي الحركات القديمة
   function duplicates(r) {
     if (!r.code) return "";
@@ -804,8 +806,11 @@
       if (!it) return "مش لاقي الجهاز ده في المخزون، اختاره بنفسك";
       if (Number(it.qty || 0) < r.qty) return "مفيش رصيد من الموديل ده";
       if (r.code && !r.unit && it.units?.length) return `الكود ${r.code} مش موجود في المخزون، راجع قبل ما تعلّم عليه`;
-    } else if (r.code && live().some(i => (i.units || []).some(u => codeOf(u) === r.code.toLowerCase())))
-      return `الكود ${r.code} موجود بالفعل في المخزون`;
+    } else if (r.code) {
+      const mk = modelKey(it ? it.model : r.model);
+      if (live().some(i => modelKey(i.model) === mk && (i.units || []).some(u => codeOf(u) === r.code.toLowerCase())))
+        return `الكود ${r.code} موجود بالفعل في المخزون`;
+    }
     return "";
   }
 
