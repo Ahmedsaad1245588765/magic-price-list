@@ -94,6 +94,7 @@
   .irow .top{display:flex;gap:8px;align-items:center;font-weight:700;font-size:14px;margin-bottom:8px;overflow-wrap:anywhere}
   .warn{color:var(--danger);font-size:12.5px;font-weight:700;margin-top:6px}
   .ok{color:var(--success);font-size:12.5px;font-weight:700;margin-top:6px}
+  .eye{font-family:inherit;cursor:pointer;background:#f1f3f8;border:1px solid var(--border);border-radius:10px;padding:5px 12px;font-size:16px;font-weight:800;color:var(--success);white-space:nowrap}
 </style>
 </head>
 <body>
@@ -276,7 +277,7 @@
     if (unsub) { unsub(); unsub = null; }
     if (membersUnsub) { membersUnsub(); membersUnsub = null; }
     if (movesUnsub) { movesUnsub(); movesUnsub = null; }
-    moves = []; showView("viewStock"); closeImport();
+    moves = []; shownPrices.clear(); showView("viewStock"); closeImport();
     if (!user) {
       isAdmin = false; canEdit = false; items = []; members = [];
       $("loginScreen").classList.remove("hidden");
@@ -324,6 +325,7 @@
     }
   });
 
+  const shownPrices = new Set(); // الأسعار اللي اتضغط على عينها
   function render() {
     const brands = [...new Set(live().map(i => i.brand).filter(Boolean))].sort((a, b) => a.localeCompare(b));
     if (activeBrand !== "الكل" && !brands.includes(activeBrand)) activeBrand = "الكل";
@@ -359,7 +361,7 @@
             ? `<button class="btn" data-q="${esc(i.id)}" data-d="-1">−</button> <b style="margin:0 6px">${q}</b> <button class="btn" data-q="${esc(i.id)}" data-d="1">+</button>`
             : (q > 0 ? `<b>${q}</b>` : `<span style="color:var(--danger);font-weight:700">نفذ</span>`);
           const priceCell = (i.price !== null && i.price !== undefined && i.price !== "")
-            ? `${fmt(i.price)} ج` : `<span style="color:var(--muted);font-weight:400">لسه متحددش</span>`;
+            ? `<button class="eye" data-eye="${esc(i.id)}" title="إظهار / إخفاء السعر">${shownPrices.has(i.id) ? `${fmt(i.price)} ج 🙈` : "👁"}</button>` : `<span style="color:var(--muted);font-weight:400">لسه متحددش</span>`;
           return `<tr>
           <td>${esc(i.model)}${canEdit && i.units?.length ? `<div class="units">${i.units.map(esc).join(" ، ")}</div>` : ""}</td>
           <td class="price">${priceCell}</td>
@@ -371,6 +373,11 @@
         <table><thead><tr><th>الموديل</th><th>السعر</th><th>المتاح بالمخزن</th>${canEdit ? "<th></th>" : ""}</tr></thead>
         <tbody>${rows}</tbody></table></div>`;
     }).join("");
+
+    $("list").querySelectorAll("[data-eye]").forEach(b => b.onclick = () => {
+      shownPrices.delete(b.dataset.eye) || shownPrices.add(b.dataset.eye);
+      render();
+    });
 
     if (canEdit) {
       $("list").querySelectorAll("[data-q]").forEach(b => b.onclick = () => changeQty(b.dataset.q, Number(b.dataset.d)));
@@ -702,7 +709,7 @@
   function match(r) {
     const p = parseName(r.name);
     const list = live(), key = modelKey(p.model);
-    const byCode = p.code ? list.filter(i => (i.units || []).some(u => codeOf(u) === p.code.toLowerCase())) : [];
+    const byCode = p.code ? list.filter(i => (i.units || []).some(u => codeOf(u) === p.code.toLowerCase()) || i.model.toLowerCase().includes(`(${p.code.toLowerCase()})`)) : [];
     const byModel = list.filter(i => modelKey(i.model) === key).sort((a, b) => Number(b.qty) - Number(a.qty));
     const it = byCode.find(i => modelKey(i.model) === key) || byModel[0] || byCode[0];
     Object.assign(r, { code: p.code, itemId: it ? it.id : (r.type === "buy" ? "__new" : ""), brand: guessBrand(p.model), model: prettyModel(guessBrand(p.model), p.model),
