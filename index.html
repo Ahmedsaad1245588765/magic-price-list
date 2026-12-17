@@ -67,6 +67,28 @@
     td.actions{flex:0 0 100%;display:flex;gap:8px}
     .actions button{flex:1;padding:8px;margin:0}
   }
+  nav{display:flex;gap:8px;margin-bottom:14px}
+  nav button{flex:1}
+  nav .active{background:var(--primary);color:#fff;border-color:var(--primary)}
+  .card{background:var(--card);border-radius:16px;box-shadow:var(--shadow);padding:16px;margin-bottom:16px}
+  .card h3{margin:0 0 10px;font-size:16px;color:var(--primary)}
+  .form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;align-items:end}
+  .form label{font-size:13px;font-weight:600;display:block}
+  .form input,.form select,.range input,.pline input{width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:10px;font-family:inherit;font-size:14px;background:#fff}
+  .range{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;font-size:13px;font-weight:600}
+  .range input[type=number]{width:120px}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:16px}
+  .stat{background:var(--card);border-radius:14px;box-shadow:var(--shadow);padding:12px;font-size:12.5px;color:var(--muted)}
+  .stat b{display:block;font-size:20px;color:var(--primary)}
+  .pline{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);font-size:14px}
+  .pline span{flex:1;overflow-wrap:anywhere}
+  .pline input{width:120px}
+  .units{font-size:11.5px;color:var(--muted);font-weight:400;margin-top:2px}
+  .move{padding:10px 0;border-bottom:1px solid var(--border);font-size:13.5px;display:flex;gap:10px;align-items:center}
+  .move div{flex:1;overflow-wrap:anywhere}
+  .move.off div{opacity:.45;text-decoration:line-through}
+  .seg{display:flex;gap:8px;margin-bottom:12px}
+  .seg button{flex:1}
 </style>
 </head>
 <body>
@@ -88,13 +110,71 @@
 </section>
 
 <main id="app" class="hidden">
+  <nav class="edit-only hidden" id="tabs">
+    <button class="btn active" data-v="viewStock">📦 المخزون</button>
+    <button class="btn" data-v="viewSales">🔁 بيع وشراء</button>
+    <button class="btn" data-v="viewDash">📊 لوحة التحكم</button>
+  </nav>
+  <section id="viewStock">
   <div class="controls">
     <input type="search" id="search" placeholder="ابحث باسم الموبايل...">
-    <button class="btn admin-only hidden" id="importBtn">⬇ استيراد أجهزة الشيت</button>
+    <button class="btn admin-only hidden" id="importBtn">⬇ استيراد شيت المستعمل</button>
     <button class="btn primary edit-only hidden" id="addBtn">+ إضافة جهاز</button>
+  </div>
+  <div class="range">
+    <span>السعر من</span><input type="number" id="pMin" min="0" inputmode="numeric">
+    <span>إلى</span><input type="number" id="pMax" min="0" inputmode="numeric">
+    <label><input type="checkbox" id="inStock" checked> المتاح بالمخزون فقط</label>
+    <button class="btn" id="pClear">مسح</button>
+    <span id="found"></span>
   </div>
   <div class="chips" id="chips"></div>
   <div id="list"></div>
+  </section>
+
+  <section id="viewSales" class="hidden">
+    <div class="card">
+      <div class="seg">
+        <button class="btn active" id="tSale">بيع مستعمل (ينقص المخزون)</button>
+        <button class="btn" id="tBuy">شراء مستعمل (يزود المخزون)</button>
+      </div>
+      <div class="form">
+        <label>الشركة<select id="sBrand"></select></label>
+        <label id="sPickWrap">الموديل<select id="sPick"></select></label>
+        <label id="sModelWrap" class="hidden">الموديل<input id="sModel" list="sModels" autocomplete="off"><datalist id="sModels"></datalist></label>
+        <label id="sUnitWrap">الجهاز (كود / حالة)<select id="sUnit"></select></label>
+        <label id="sCodeWrap" class="hidden">كود الجهاز وحالته<input id="sCode" placeholder="مثال: 5311 · 92%"></label>
+        <label>الكمية<input id="sQty" type="number" min="1" value="1" inputmode="numeric"></label>
+        <label>سعر القطعة (جنيه)<input id="sPrice" type="number" min="0" inputmode="numeric"></label>
+        <label>ملاحظات / اسم العميل<input id="sNote"></label>
+        <button class="btn primary" id="sSave">تسجيل</button>
+      </div>
+      <div id="sMsg" style="color:var(--success);font-weight:700;margin-top:8px"></div>
+    </div>
+    <div class="card"><h3>آخر الحركات</h3><div id="moves"></div></div>
+  </section>
+
+  <section id="viewDash" class="hidden">
+    <div class="stats" id="stats"></div>
+    <div class="card">
+      <h3>إضافة جهاز أو سعر جديد</h3>
+      <div class="form">
+        <label>اسم الشركة<select id="dBrand"></select></label>
+        <label id="dOtherWrap" class="hidden">اسم الشركة الجديدة<input id="dOther"></label>
+        <label>الموديل<input id="dModel" list="dModels" autocomplete="off"><datalist id="dModels"></datalist></label>
+        <label>السعر (جنيه)<input id="dPrice" type="number" min="0" inputmode="numeric"></label>
+        <label>الكمية المتاحة بالمخزن<input id="dQty" type="number" min="0" value="1" inputmode="numeric"></label>
+        <button class="btn primary" id="dSave">حفظ</button>
+      </div>
+      <div id="dMsg" style="color:var(--success);font-weight:700;margin-top:8px"></div>
+    </div>
+    <div class="card">
+      <h3>تحديث الأسعار</h3>
+      <div class="range"><input type="search" id="prSearch" placeholder="ابحث..." style="flex:1;padding:10px;border:1px solid var(--border);border-radius:10px">
+      <label><input type="checkbox" id="prMissing"> اللي من غير سعر بس</label></div>
+      <div id="prices"></div>
+    </div>
+  </section>
 </main>
 
 <div class="overlay hidden" id="overlay">
@@ -136,7 +216,7 @@
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
   import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
     from "https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js";
-  import { getFirestore, collection, onSnapshot, addDoc, setDoc, deleteDoc, doc, getDoc, getDocsFromServer, runTransaction, writeBatch }
+  import { getFirestore, collection, onSnapshot, addDoc, setDoc, deleteDoc, doc, getDoc, getDocsFromServer, runTransaction, writeBatch, query, orderBy, limit }
     from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
 
   const firebaseConfig = {
@@ -157,7 +237,7 @@
   const COL = "used_phones";
 
   const $ = id => document.getElementById(id);
-  let isAdmin = false, canEdit = false, openedQty = 0, members = [], membersUnsub = null, items = [], activeBrand = "الكل", editingId = null, unsub = null;
+  let isAdmin = false, canEdit = false, openedQty = 0, members = [], membersUnsub = null, items = [], activeBrand = "الكل", editingId = null, unsub = null, movesUnsub = null, moves = [], mode = "sale";
 
   const fmt = n => Number(n || 0).toLocaleString("ar-EG");
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -180,6 +260,8 @@
   onAuthStateChanged(auth, async user => {
     if (unsub) { unsub(); unsub = null; }
     if (membersUnsub) { membersUnsub(); membersUnsub = null; }
+    if (movesUnsub) { movesUnsub(); movesUnsub = null; }
+    moves = []; showView("viewStock");
     if (!user) {
       isAdmin = false; canEdit = false; items = []; members = [];
       $("loginScreen").classList.remove("hidden");
@@ -209,10 +291,16 @@
     document.querySelectorAll(".edit-only").forEach(el => el.classList.toggle("hidden", !canEdit));
     unsub = onSnapshot(collection(db, COL), snap => {
       items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      render();
+      render(); refreshForms();
     }, err => {
       $("list").innerHTML = `<div class="empty">مش قادر أقرا البيانات (${esc(err.code)}). اتأكد من قواعد Firestore.</div>`;
     });
+    if (canEdit) {
+      movesUnsub = onSnapshot(query(collection(db, "used_moves"), orderBy("at", "desc"), limit(300)), snap => {
+        moves = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        renderMoves(); renderStats();
+      }, e => { $("moves").innerHTML = `<div class="empty">مش قادر أقرا الحركات (${esc(e.code)}). انشر قواعد Firestore الجديدة.</div>`; });
+    }
     if (isAdmin) {
       membersUnsub = onSnapshot(collection(db, "members"), snap => {
         members = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => a.id.localeCompare(b.id));
@@ -230,10 +318,17 @@
     $("chips").querySelectorAll(".chip").forEach(c => c.onclick = () => { activeBrand = c.dataset.b; render(); });
 
     const q = $("search").value.trim().toLowerCase();
+    const num = id => $(id).value === "" ? null : Number($(id).value);
+    const min = num("pMin"), max = num("pMax");
+    const priced = min !== null || max !== null;
     const shown = live().filter(i =>
+      (!$("inStock").checked || Number(i.qty || 0) > 0) &&
+      (!priced || (i.price !== null && i.price !== undefined && i.price !== "" &&
+        (min === null || i.price >= min) && (max === null || i.price <= max))) &&
       (activeBrand === "الكل" || i.brand === activeBrand) &&
       (!q || `${i.brand} ${i.model}`.toLowerCase().includes(q)));
 
+    $("found").textContent = `${shown.length} موديل · ${shown.reduce((t, i) => t + Number(i.qty || 0), 0)} قطعة`;
     if (!shown.length) {
       $("list").innerHTML = `<div class="empty">${live().length ? "مفيش نتائج" : "لسه مفيش أجهزة مضافة"}</div>`;
       return;
@@ -251,7 +346,7 @@
           const priceCell = (i.price !== null && i.price !== undefined && i.price !== "")
             ? `${fmt(i.price)} ج` : `<span style="color:var(--muted);font-weight:400">لسه متحددش</span>`;
           return `<tr>
-          <td>${esc(i.model)}</td>
+          <td>${esc(i.model)}${canEdit && i.units?.length ? `<div class="units">${i.units.map(esc).join(" ، ")}</div>` : ""}</td>
           <td class="price">${priceCell}</td>
           <td>${qtyCell}</td>
           ${canEdit ? `<td class="actions"><button class="btn" data-edit="${esc(i.id)}">تعديل</button><button class="btn danger" data-del="${esc(i.id)}">حذف</button></td>` : ""}
@@ -274,6 +369,8 @@
     }
   }
   $("search").oninput = render;
+  $("pMin").oninput = $("pMax").oninput = $("inStock").onchange = render;
+  $("pClear").onclick = () => { $("pMin").value = $("pMax").value = $("search").value = ""; render(); };
 
   // بيقرا الكمية الحالية من السيرفر قبل ما يعدلها، علشان مفيش تعديل يضيع
   async function changeQty(id, delta) {
@@ -287,7 +384,7 @@
     } catch (e) { fail("فشل تعديل الكمية", e); }
   }
 
-  const BRANDS = ["Apple","Samsung","Xiaomi","Oppo","Vivo","Realme","Huawei","Honor","Infinix","Tecno","Itel","Nokia","OnePlus","Motorola","Google","Sony","Nothing","Lenovo"];
+  const BRANDS = ["Apple","Samsung","Xiaomi","Oppo","Vivo","Realme","Huawei","Honor","Infinix","Tecno","Itel","Nokia","OnePlus","Motorola","Google","Sony","Nothing","Lenovo","Meta","Asus","ZTE","Alcatel","LG","HTC","TCL"];
   $("fBrandSel").innerHTML = BRANDS.map(b => `<option value="${b}">${b}</option>`).join("") + '<option value="__other">أخرى (اكتب اسمها)</option>';
   $("fBrandSel").onchange = () => $("fBrandOther").classList.toggle("hidden", $("fBrandSel").value !== "__other");
   const slug = (brand, model) => (brand + "-" + model).toLowerCase().replace(/\+/g, " plus ").replace(/[^a-z0-9\u0600-\u06ff]+/g, "-").replace(/^-|-$/g, "");
@@ -342,7 +439,7 @@
           if (nameKey(old.brand, old.model) === key) throw new Error("الجهاز ده موجود بالفعل");
           ref = doc(collection(db, COL)); // نفس المعرّف لموديل تاني
         }
-        tx.set(ref, data);
+        tx.set(ref, editing ? { ...old, ...data } : data);
       });
       closeModal();
     }
@@ -350,8 +447,228 @@
     finally { $("saveBtn").disabled = false; }
   };
 
+  // ===== التبويبات =====
+  function showView(v) {
+    ["viewStock", "viewSales", "viewDash"].forEach(x => $(x).classList.toggle("hidden", x !== v));
+    $("tabs").querySelectorAll("button").forEach(b => b.classList.toggle("active", b.dataset.v === v));
+  }
+  $("tabs").querySelectorAll("button").forEach(b => b.onclick = () => showView(b.dataset.v));
+
+  const hasPrice = i => i.price !== null && i.price !== undefined && i.price !== "";
+  const findItem = (brand, model) => live().find(i => nameKey(i.brand, i.model) === nameKey(brand, model));
+  const allBrands = () => [...new Set([...BRANDS, ...live().map(i => i.brand).filter(Boolean)])];
+  const opts = list => list.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join("");
+  function fill(id, list) {
+    const el = $(id), old = el.value;
+    el.innerHTML = opts(list);
+    if (list.some(([v]) => v === old)) el.value = old;
+  }
+  // المعرّف المناسب لموديل جديد من غير ما يكتب فوق موديل تاني
+  async function newRef(tx, brand, model) {
+    const ref = doc(db, COL, slug(brand, model));
+    const snap = await tx.get(ref);
+    return snap.exists() && !snap.data().deleted ? doc(collection(db, COL)) : ref;
+  }
+
+  function refreshForms() {
+    if (!canEdit) return;
+    fill("dBrand", [...allBrands().map(b => [b, b]), ["__other", "أخرى (اكتب اسمها)"]]);
+    const saleBrands = [...new Set(live().filter(i => Number(i.qty) > 0).map(i => i.brand))].sort();
+    fill("sBrand", (mode === "sale" ? saleBrands : allBrands()).map(b => [b, b]));
+    refreshModels(); renderStats(); renderPrices();
+  }
+
+  // ===== بيع وشراء المستعمل =====
+  function refreshModels() {
+    const list = live().filter(i => i.brand === $("sBrand").value)
+      .sort((a, b) => a.model.localeCompare(b.model, undefined, { numeric: true }));
+    fill("sPick", list.filter(i => Number(i.qty) > 0).map(i => [i.id, `${i.model} (متاح ${i.qty})`]));
+    $("sModels").innerHTML = opts(list.map(i => [i.model, ""]));
+    refreshUnits();
+  }
+  function refreshUnits() {
+    const it = items.find(x => x.id === $("sPick").value);
+    const units = it?.units || [];
+    // لو كل القطع ليها أكواد لازم تختار القطعة اللي اتباعت
+    const must = units.length >= Number(it?.qty || 0) && units.length > 0;
+    fill("sUnit", [["", must ? "اختار الجهاز" : "بدون تحديد"], ...units.map(u => [u, u])]);
+    $("sUnit").dataset.must = must ? "1" : "";
+    lockQty();
+  }
+  function lockQty() {
+    const one = mode === "sale" ? $("sUnit").value : $("sCode").value.trim();
+    if (one) $("sQty").value = 1;
+    $("sQty").disabled = !!one;
+  }
+  function defaultPrice() {
+    const it = mode === "sale" ? items.find(x => x.id === $("sPick").value) : null;
+    $("sPrice").value = it && hasPrice(it) ? it.price : "";
+  }
+  function setMode(m) {
+    mode = m;
+    $("tSale").classList.toggle("active", m === "sale");
+    $("tBuy").classList.toggle("active", m === "buy");
+    ["sPickWrap", "sUnitWrap"].forEach(x => $(x).classList.toggle("hidden", m !== "sale"));
+    ["sModelWrap", "sCodeWrap"].forEach(x => $(x).classList.toggle("hidden", m !== "buy"));
+    $("sQty").value = 1; $("sCode").value = ""; $("sModel").value = ""; $("sMsg").textContent = "";
+    refreshForms(); defaultPrice(); lockQty();
+  }
+  $("tSale").onclick = () => setMode("sale");
+  $("tBuy").onclick = () => setMode("buy");
+  $("sBrand").onchange = () => { $("sModel").value = ""; refreshModels(); defaultPrice(); };
+  $("sPick").onchange = () => { refreshUnits(); defaultPrice(); };
+  $("sUnit").onchange = lockQty;
+  $("sCode").oninput = lockQty;
+
+  $("sSave").onclick = async () => {
+    const sale = mode === "sale";
+    const brand = $("sBrand").value;
+    const picked = sale ? items.find(x => x.id === $("sPick").value) : null;
+    const model = sale ? picked?.model : $("sModel").value.trim();
+    const unit = sale ? $("sUnit").value : $("sCode").value.trim();
+    const qty = Number($("sQty").value);
+    const price = $("sPrice").value === "" ? null : Number($("sPrice").value);
+    if (!brand || !model) return alert("اختار الشركة والموديل");
+    if (!Number.isInteger(qty) || qty < 1) return alert("الكمية غير صحيحة");
+    if (price !== null && !(price >= 0)) return alert("السعر غير صحيح");
+    if (sale && !unit && $("sUnit").dataset.must) return alert("اختار الجهاز اللي اتباع");
+    const existing = sale ? picked : findItem(brand, model);
+    const note = $("sNote").value.trim();
+    $("sSave").disabled = true;
+    try {
+      await runTransaction(db, async tx => {
+        let ref, old = null;
+        if (existing) {
+          ref = doc(db, COL, existing.id);
+          const snap = await tx.get(ref);
+          if (snap.exists() && !snap.data().deleted) old = snap.data();
+          if (!old) throw new Error("الجهاز ده اتحذف");
+        } else ref = await newRef(tx, brand, model);
+        const have = Number(old?.qty || 0);
+        const units = [...(old?.units || [])];
+        if (sale) {
+          if (qty > have) throw new Error(`المتاح في المخزون ${have} بس`);
+          if (unit) {
+            const k = units.indexOf(unit);
+            if (k < 0) throw new Error("الجهاز ده اتباع قبل كده");
+            units.splice(k, 1);
+          }
+        } else if (unit) units.push(unit);
+        const stock = { qty: sale ? have - qty : have + qty, units, updatedAt: Date.now() };
+        if (old) tx.update(ref, stock);
+        else tx.set(ref, { brand, model, price: null, ...stock });
+        tx.set(doc(collection(db, "used_moves")), { type: mode, itemId: ref.id, brand, model: old?.model || model,
+          unit, qty, price, note, by: auth.currentUser.email, at: Date.now(), cancelled: false });
+      });
+      $("sMsg").textContent = `اتسجل ${sale ? "البيع" : "الشراء"} ✅ ${model}`;
+      $("sNote").value = ""; $("sCode").value = ""; $("sQty").value = 1; lockQty(); defaultPrice();
+    } catch (e) { fail("فشل التسجيل", e); }
+    finally { $("sSave").disabled = false; }
+  };
+
+  function renderMoves() {
+    $("moves").innerHTML = moves.map(m => `<div class="move ${m.cancelled ? "off" : ""}">
+      <div><b>${m.type === "sale" ? "🔴 بيع" : "🟢 شراء"}</b> ${esc(m.brand)} ${esc(m.model)} × ${fmt(m.qty)}
+        ${m.price === null ? "" : ` · ${fmt(m.price)} ج`}${m.unit ? ` · ${esc(m.unit)}` : ""}${m.note ? ` · ${esc(m.note)}` : ""}
+        <div class="units">${new Date(m.at).toLocaleString("ar-EG")} · ${esc(m.by)}</div></div>
+      ${m.cancelled ? "" : `<button class="btn danger" data-cancel="${esc(m.id)}">إلغاء</button>`}</div>`).join("")
+      || '<div class="empty" style="padding:20px 0">لسه مفيش حركات</div>';
+    $("moves").querySelectorAll("[data-cancel]").forEach(b => b.onclick = () => cancelMove(b.dataset.cancel));
+  }
+
+  async function cancelMove(id) {
+    if (!confirm("تلغي الحركة دي وترجّع المخزون زي ما كان؟")) return;
+    try {
+      await runTransaction(db, async tx => {
+        const mRef = doc(db, "used_moves", id);
+        const m = (await tx.get(mRef)).data();
+        if (!m || m.cancelled) return;
+        const ref = doc(db, COL, m.itemId);
+        const item = (await tx.get(ref)).data();
+        if (!item) throw new Error("الجهاز مش موجود");
+        const units = [...(item.units || [])];
+        let qty = Number(item.qty || 0);
+        if (m.type === "sale") { qty += m.qty; if (m.unit) units.push(m.unit); }
+        else {
+          const k = m.unit ? units.indexOf(m.unit) : 0;
+          if (item.deleted || qty < m.qty || k < 0) throw new Error("مينفعش تلغي الشراء، الجهاز اتباع أو اتحذف");
+          qty -= m.qty;
+          if (m.unit) units.splice(k, 1);
+        }
+        tx.update(ref, { qty, units, deleted: false, updatedAt: Date.now() });
+        tx.update(mRef, { cancelled: true });
+      });
+    } catch (e) { fail("فشل الإلغاء", e); }
+  }
+
+  // ===== لوحة التحكم =====
+  function renderStats() {
+    if (!canEdit) return;
+    const list = live(), today = new Date().toDateString();
+    const sum = type => moves.filter(m => m.type === type && !m.cancelled && new Date(m.at).toDateString() === today)
+      .reduce((t, m) => t + m.qty * (m.price || 0), 0);
+    $("stats").innerHTML = [
+      ["قطع في المخزون", list.reduce((t, i) => t + Number(i.qty || 0), 0)],
+      ["قيمة المخزون (ج)", list.reduce((t, i) => t + Number(i.qty || 0) * Number(i.price || 0), 0)],
+      ["موديلات من غير سعر", list.filter(i => !hasPrice(i)).length],
+      ["موديلات خلصت", list.filter(i => !(Number(i.qty) > 0)).length],
+      ["مبيعات النهارده (ج)", sum("sale")],
+      ["مشتريات النهارده (ج)", sum("buy")]
+    ].map(([t, v]) => `<div class="stat">${t}<b>${fmt(v)}</b></div>`).join("");
+  }
+
+  function renderPrices() {
+    if ($("prices").contains(document.activeElement)) return; // متمسحش اللي بيتكتب
+    const q = $("prSearch").value.trim().toLowerCase();
+    const list = live().filter(i => (!$("prMissing").checked || !hasPrice(i)) && `${i.brand} ${i.model}`.toLowerCase().includes(q))
+      .sort((a, b) => `${a.brand} ${a.model}`.localeCompare(`${b.brand} ${b.model}`, undefined, { numeric: true }));
+    $("prices").innerHTML = list.map(i => `<div class="pline"><span>${esc(i.brand)} · ${esc(i.model)}</span>
+      <input type="number" min="0" inputmode="numeric" data-price="${esc(i.id)}" value="${esc(i.price ?? "")}" placeholder="السعر"></div>`).join("")
+      || '<div class="empty" style="padding:20px 0">مفيش أجهزة</div>';
+    $("prices").querySelectorAll("[data-price]").forEach(el => el.onchange = async () => {
+      const price = el.value === "" ? null : Number(el.value);
+      if (price !== null && !(price >= 0)) return alert("السعر غير صحيح");
+      try {
+        await setDoc(doc(db, COL, el.dataset.price), { price, updatedAt: Date.now() }, { merge: true });
+        el.style.borderColor = "var(--success)";
+      } catch (e) { fail("فشل حفظ السعر", e); }
+    });
+  }
+  $("prSearch").oninput = $("prMissing").onchange = renderPrices;
+
+  const dBrandName = () => $("dBrand").value === "__other" ? $("dOther").value.trim() : $("dBrand").value;
+  function dModelList() {
+    $("dOtherWrap").classList.toggle("hidden", $("dBrand").value !== "__other");
+    $("dModels").innerHTML = opts(live().filter(i => i.brand === dBrandName()).map(i => [i.model, ""]));
+  }
+  $("dBrand").onchange = () => { $("dModel").value = ""; dModelList(); };
+  $("dModel").onfocus = dModelList;
+
+  $("dSave").onclick = async () => {
+    const brand = dBrandName(), model = $("dModel").value.trim();
+    const price = $("dPrice").value === "" ? null : Number($("dPrice").value);
+    const qty = Number($("dQty").value);
+    if (!brand || !model) return alert("اكتب اسم الشركة والموديل");
+    if (price !== null && !(price >= 0)) return alert("السعر غير صحيح");
+    if (!Number.isInteger(qty) || qty < 0) return alert("الكمية غير صحيحة");
+    const existing = findItem(brand, model);
+    if (existing && price === null) return alert("الموديل ده موجود. اكتب السعر الجديد");
+    if (existing && !confirm("الموديل ده موجود. أحدّث السعر بس؟ (الكمية بتتغير من صفحة البيع والشراء)")) return;
+    $("dSave").disabled = true;
+    try {
+      if (existing) await setDoc(doc(db, COL, existing.id), { price, updatedAt: Date.now() }, { merge: true });
+      else await runTransaction(db, async tx => {
+        const ref = await newRef(tx, brand, model);
+        tx.set(ref, { brand, model, price, qty, updatedAt: Date.now() });
+      });
+      $("dMsg").textContent = `اتحفظ ✅ ${brand} ${model}`;
+      $("dModel").value = $("dPrice").value = ""; $("dQty").value = 1;
+    } catch (e) { fail("فشل الحفظ", e); }
+    finally { $("dSave").disabled = false; }
+  };
+
   // ===== استيراد أجهزة شيت المخزن (مرة واحدة، مبيكررش الموجود) =====
-  const SEED = [{"brand":"Apple","model":"AirPods 3","price":null,"qty":1},{"brand":"Apple","model":"AirPods 4 (N/C)","price":null,"qty":1},{"brand":"Apple","model":"AirPods Pro","price":null,"qty":1},{"brand":"Apple","model":"Apple Pencil 2","price":null,"qty":1},{"brand":"Apple","model":"Apple Pencil 2 (T-C)","price":null,"qty":1},{"brand":"Apple","model":"Apple Watch Series 8","price":null,"qty":1},{"brand":"Apple","model":"Apple Watch Ultra 2","price":null,"qty":4},{"brand":"Apple","model":"iPad A16 128GB","price":null,"qty":1},{"brand":"Apple","model":"iPad A16 256GB","price":null,"qty":1},{"brand":"Apple","model":"iPad Pro 12in 256GB","price":null,"qty":1},{"brand":"Apple","model":"iPhone 11 Pro 256GB","price":null,"qty":1},{"brand":"Apple","model":"iPhone 11 Pro Max 64GB","price":null,"qty":1},{"brand":"Apple","model":"iPhone 12 256GB","price":null,"qty":2},{"brand":"Apple","model":"iPhone 12 Pro 256GB","price":null,"qty":6},{"brand":"Apple","model":"iPhone 12 Pro 512GB","price":null,"qty":2},{"brand":"Apple","model":"iPhone 12 Pro Max 256GB","price":null,"qty":4},{"brand":"Apple","model":"iPhone 13 128GB","price":null,"qty":7},{"brand":"Apple","model":"iPhone 13 Pro 256GB","price":null,"qty":3},{"brand":"Apple","model":"iPhone 13 Pro Max 128GB","price":null,"qty":2},{"brand":"Apple","model":"iPhone 13 Pro Max 256GB","price":null,"qty":3},{"brand":"Apple","model":"iPhone 14 Plus 128GB","price":null,"qty":1},{"brand":"Apple","model":"iPhone 14 Pro 256GB","price":null,"qty":2},{"brand":"Apple","model":"iPhone 14 Pro Max 256GB","price":null,"qty":1},{"brand":"Apple","model":"iPhone 14 Pro Max 512GB","price":null,"qty":1},{"brand":"Apple","model":"iPhone 15 128GB","price":null,"qty":1},{"brand":"Apple","model":"iPhone 15 Pro 256GB","price":null,"qty":1},{"brand":"Apple","model":"iPhone 15 Pro Max 256GB","price":null,"qty":4},{"brand":"Apple","model":"iPhone 16 Pro Max 256GB","price":null,"qty":9},{"brand":"Apple","model":"iPhone 16e 128GB","price":null,"qty":1},{"brand":"Apple","model":"iPhone 17 256GB","price":null,"qty":1},{"brand":"Apple","model":"iPhone 17 Pro 256GB","price":null,"qty":2},{"brand":"Apple","model":"iPhone 17 Pro Max 256GB","price":null,"qty":9},{"brand":"Apple","model":"iPhone 17 Pro Max 512GB","price":null,"qty":3},{"brand":"Apple","model":"iPhone 18 Pro Max 256GB","price":null,"qty":1},{"brand":"Apple","model":"iPhone Air 256GB","price":null,"qty":1},{"brand":"Apple","model":"iPhone X 256GB","price":null,"qty":1},{"brand":"Apple","model":"iPhone XR 128GB","price":null,"qty":3},{"brand":"Apple","model":"iPhone XS Max 256GB","price":null,"qty":2},{"brand":"Apple","model":"iPhone XS Max 64GB","price":null,"qty":1},{"brand":"Honor","model":"600 Pro","price":null,"qty":1},{"brand":"Honor","model":"Band 10","price":null,"qty":1},{"brand":"Honor","model":"Earbuds Open","price":null,"qty":1},{"brand":"Honor","model":"Magic V5","price":null,"qty":1},{"brand":"Honor","model":"Pad X9a SIM","price":null,"qty":1},{"brand":"Honor","model":"Play 20A 4/128","price":null,"qty":1},{"brand":"Honor","model":"X5c 64GB","price":null,"qty":1},{"brand":"Honor","model":"X7e 6/128","price":null,"qty":1},{"brand":"Honor","model":"X9d 8/256","price":null,"qty":1},{"brand":"Honor","model":"X9e Pro 8/256","price":null,"qty":1},{"brand":"Huawei","model":"FreeClip","price":null,"qty":1},{"brand":"Huawei","model":"M-Pencil","price":null,"qty":4},{"brand":"Huawei","model":"Mate 30 256GB","price":null,"qty":1},{"brand":"Huawei","model":"MatePad 11.5 8/256","price":null,"qty":1},{"brand":"Huawei","model":"MatePad 11.5 8/256 Paper","price":null,"qty":1},{"brand":"Huawei","model":"MatePad 11.5S 8/256","price":null,"qty":1},{"brand":"Huawei","model":"MatePad 12X 12/256","price":null,"qty":1},{"brand":"Huawei","model":"Nova Y74","price":null,"qty":1},{"brand":"Huawei","model":"Nova Y74 8/256","price":null,"qty":2},{"brand":"Huawei","model":"Watch GT 6 46mm","price":null,"qty":1},{"brand":"Infinix","model":"Hot 9 Play 64GB","price":null,"qty":1},{"brand":"Infinix","model":"Smart 20 4/128","price":null,"qty":1},{"brand":"Nokia","model":"110","price":null,"qty":1},{"brand":"Oppo","model":"A38 4/128","price":null,"qty":1},{"brand":"Oppo","model":"A6 6/128","price":null,"qty":1},{"brand":"Oppo","model":"A6 Pro 4G","price":null,"qty":2},{"brand":"Oppo","model":"A6 Pro 5G","price":null,"qty":1},{"brand":"Oppo","model":"A6 Pro 5G 8/256","price":null,"qty":1},{"brand":"Oppo","model":"A6 Pro 8/256","price":null,"qty":1},{"brand":"Oppo","model":"A6x 4/128","price":null,"qty":1},{"brand":"Oppo","model":"A77s","price":null,"qty":1},{"brand":"Oppo","model":"Find X9 Pro","price":null,"qty":1},{"brand":"Oppo","model":"Find X9 Pro 16/512","price":null,"qty":1},{"brand":"Oppo","model":"Reno 11F 5G 8/256","price":null,"qty":1},{"brand":"Oppo","model":"Reno 11F 8/256","price":null,"qty":1},{"brand":"Oppo","model":"Reno 14 Pro 12/512","price":null,"qty":1},{"brand":"Oppo","model":"Reno 15 12/256","price":null,"qty":1},{"brand":"Oppo","model":"Reno 15 12/512","price":null,"qty":1},{"brand":"Oppo","model":"Reno 15 Pro 12/512","price":null,"qty":1},{"brand":"Oppo","model":"Reno 15F 12/256","price":null,"qty":1},{"brand":"Oppo","model":"Reno 15F 8/256","price":null,"qty":1},{"brand":"Oppo","model":"Reno 2 256GB","price":null,"qty":1},{"brand":"Realme","model":"C100i 4/128","price":null,"qty":1},{"brand":"Realme","model":"C71 6/128","price":null,"qty":1},{"brand":"Realme","model":"Note 60 8/256","price":null,"qty":1},{"brand":"Samsung","model":"Galaxy A07 6/128","price":null,"qty":1},{"brand":"Samsung","model":"Galaxy A13","price":null,"qty":1},{"brand":"Samsung","model":"Galaxy A13 4/128","price":null,"qty":1},{"brand":"Samsung","model":"Galaxy A27 8/256","price":null,"qty":1},{"brand":"Samsung","model":"Galaxy A36 8/256","price":null,"qty":2},{"brand":"Samsung","model":"Galaxy A57 12/512","price":null,"qty":1},{"brand":"Samsung","model":"Galaxy Buds Plus","price":null,"qty":1},{"brand":"Samsung","model":"Galaxy Note 20 Ultra","price":null,"qty":1},{"brand":"Samsung","model":"Galaxy S24 Ultra 12/512","price":null,"qty":1},{"brand":"Samsung","model":"Galaxy S25 Ultra 12/256","price":null,"qty":1},{"brand":"Samsung","model":"Galaxy S25 Ultra 12/512","price":null,"qty":3},{"brand":"Samsung","model":"Galaxy Tab A6","price":null,"qty":1},{"brand":"Samsung","model":"Galaxy Z Fold 3 256GB","price":null,"qty":1},{"brand":"Samsung","model":"Galaxy Z Fold 5 12/512","price":null,"qty":3},{"brand":"Samsung","model":"Galaxy Z Fold 6 12/256","price":null,"qty":1},{"brand":"Tecno","model":"Spark 30 8/256","price":null,"qty":1},{"brand":"Vivo","model":"V70 5G 12/512","price":null,"qty":1},{"brand":"Vivo","model":"Y05 4/128","price":null,"qty":2},{"brand":"Vivo","model":"Y11d 4/128","price":null,"qty":2},{"brand":"Vivo","model":"Y11d 6/128","price":null,"qty":2},{"brand":"Vivo","model":"Y500 6/256","price":null,"qty":1},{"brand":"Vivo","model":"Y500 8/256","price":null,"qty":1},{"brand":"Xiaomi","model":"Pad 2 8/256","price":null,"qty":1},{"brand":"Xiaomi","model":"Redmi 13 256GB","price":null,"qty":1},{"brand":"أخرى","model":"Meta S3","price":null,"qty":1},{"brand":"أخرى","model":"Note 17 6/256","price":null,"qty":1},{"brand":"أخرى","model":"Pand 11","price":null,"qty":1},{"brand":"أخرى","model":"Watch 5 Active","price":null,"qty":1}];
+  const SEED = [{"brand":"Apple","model":"AirPods 3","price":null,"qty":1,"units":["h4gr"]},{"brand":"Apple","model":"AirPods 4 (N/C)","price":null,"qty":1,"units":["t49n · n/c"]},{"brand":"Apple","model":"AirPods Pro","price":null,"qty":1,"units":["r0c6l"]},{"brand":"Apple","model":"Apple Pencil 2","price":null,"qty":1,"units":["jkm9"]},{"brand":"Apple","model":"Apple Pencil 2 (T-C)","price":null,"qty":1,"units":[]},{"brand":"Apple","model":"Apple Watch Series 8","price":null,"qty":1,"units":["vzk6 · 97%"]},{"brand":"Apple","model":"Apple Watch Ultra 2","price":null,"qty":4,"units":["9555 · 100%","ربيع","7956 · 97%","6414 · 100%"]},{"brand":"Apple","model":"iPad A16 128GB","price":null,"qty":1,"units":["64kd · 100%"]},{"brand":"Apple","model":"iPad A16 256GB","price":null,"qty":1,"units":["px7p"]},{"brand":"Apple","model":"iPad Pro 12in 256GB","price":null,"qty":1,"units":["k7rg · 256g 12in"]},{"brand":"Apple","model":"iPhone 11 Pro 256GB","price":null,"qty":1,"units":["1440 · 256 mm"]},{"brand":"Apple","model":"iPhone 11 Pro Max 64GB","price":null,"qty":1,"units":["7120 · 73%"]},{"brand":"Apple","model":"iPhone 12 256GB","price":null,"qty":2,"units":["6952 · 73%","8963 · 73%"]},{"brand":"Apple","model":"iPhone 12 Pro 256GB","price":null,"qty":6,"units":["7768 · 81% mm","7218 · 87% الطيب","0545 · 73%","6044 · 77%","9256 · 77% الطيب","3797 · 78% الطيب"]},{"brand":"Apple","model":"iPhone 12 Pro 512GB","price":null,"qty":2,"units":["4081 · 74%","0038 · 66%"]},{"brand":"Apple","model":"iPhone 12 Pro Max 256GB","price":null,"qty":4,"units":["2572 · 77%","4691","6437 · face id","5986 · مغير شاشه"]},{"brand":"Apple","model":"iPhone 13 128GB","price":null,"qty":7,"units":["5293 · 97% mm","8989 · 79%","2727 · 89%","0954 · 77%","2008 · 87%","1632 · ضريبه","1929 · 100% متغيره"]},{"brand":"Apple","model":"iPhone 13 Pro 256GB","price":null,"qty":3,"units":["5135 · 81% الطيب","7036 · 80% الطيب","7537 · 83%"]},{"brand":"Apple","model":"iPhone 13 Pro Max 128GB","price":null,"qty":2,"units":["9219 · 78%","0427 · 82%"]},{"brand":"Apple","model":"iPhone 13 Pro Max 256GB","price":null,"qty":3,"units":["4159 · 76%","8457 · ظهر وبطاريه","9848"]},{"brand":"Apple","model":"iPhone 14 Plus 128GB","price":null,"qty":1,"units":["1663 · 128 76%"]},{"brand":"Apple","model":"iPhone 14 Pro 256GB","price":null,"qty":2,"units":["4563 · 65%","7070 · 77%"]},{"brand":"Apple","model":"iPhone 14 Pro Max 256GB","price":null,"qty":1,"units":["4514 · 77%"]},{"brand":"Apple","model":"iPhone 14 Pro Max 512GB","price":null,"qty":1,"units":["7531 · 79%"]},{"brand":"Apple","model":"iPhone 15 128GB","price":null,"qty":1,"units":["7433 · 88%"]},{"brand":"Apple","model":"iPhone 15 Pro 256GB","price":null,"qty":1,"units":["2286 · 256 86%"]},{"brand":"Apple","model":"iPhone 15 Pro Max 256GB","price":null,"qty":4,"units":["1885 · 256 81%","8644 · 256 78%","9247 · 256 80%","8810 · 256 79%"]},{"brand":"Apple","model":"iPhone 16 Pro Max 256GB","price":null,"qty":9,"units":["4269 · 256 92%","2339 · 256 90%","4172 · 256 90%","8569 · 256 88%","1748 · 256 90%","6767 · 256 ضريبه","9273 · 256 93%","8338 · 256 96%","5266 · 256 96%"]},{"brand":"Apple","model":"iPhone 16e 128GB","price":null,"qty":1,"units":["7804 · 128 100% 3sh عليه ضريبه"]},{"brand":"Apple","model":"iPhone 17 256GB","price":null,"qty":1,"units":["2681 · 100%"]},{"brand":"Apple","model":"iPhone 17 Pro 256GB","price":null,"qty":2,"units":["0318 · 100% 75sh","2614 · 91%"]},{"brand":"Apple","model":"iPhone 17 Pro Max 256GB","price":null,"qty":9,"units":["9169 · 99%","3885 · 97% sim","9883 · 94% ضريبه قريب طاحون","5788 · 100% الخولي","6119 · 98% الخولي","6078 · 100% قفل ضريبه","3010 · 93%","5092 · 96%","2175 · 93%"]},{"brand":"Apple","model":"iPhone 17 Pro Max 512GB","price":null,"qty":3,"units":["6818 · 95% ضريبه","9015 · 98% ضريبه","5087 · 93%"]},{"brand":"Apple","model":"iPhone 18 Pro Max 256GB","price":null,"qty":1,"units":["1318 · 256 100% 23sh"]},{"brand":"Apple","model":"iPhone Air 256GB","price":null,"qty":1,"units":["3225 · 256 100%"]},{"brand":"Apple","model":"iPhone X 256GB","price":null,"qty":1,"units":["5244 · مغير بطاريه"]},{"brand":"Apple","model":"iPhone XR 128GB","price":null,"qty":3,"units":["3301 · 128 85% الطيب","7462 · 128 96% الطيب","4885 · 128 94% الطيب"]},{"brand":"Apple","model":"iPhone XS Max 256GB","price":null,"qty":2,"units":["4081 · 77%","3172 · 512 عليه ضريبه الطيب"]},{"brand":"Apple","model":"iPhone XS Max 64GB","price":null,"qty":1,"units":["4579 · 67% عرجان"]},{"brand":"Honor","model":"600 Pro","price":null,"qty":1,"units":["2911 · pro"]},{"brand":"Honor","model":"Band 10","price":null,"qty":1,"units":["5155 · 10"]},{"brand":"Honor","model":"Earbuds Open","price":null,"qty":1,"units":["0011 · buds open"]},{"brand":"Honor","model":"Magic V5","price":null,"qty":1,"units":["1375"]},{"brand":"Honor","model":"Pad X9a SIM","price":null,"qty":1,"units":["9490 · sim"]},{"brand":"Honor","model":"Play 20A 4/128","price":null,"qty":1,"units":["8865 · 4/128"]},{"brand":"Honor","model":"X5c 64GB","price":null,"qty":1,"units":["1243 · 64"]},{"brand":"Honor","model":"X7e 6/128","price":null,"qty":1,"units":["6109 · 6/128"]},{"brand":"Honor","model":"X9d 8/256","price":null,"qty":1,"units":["6173 · 8/256"]},{"brand":"Honor","model":"X9e Pro 8/256","price":null,"qty":1,"units":["8333 · pro 8/256"]},{"brand":"Huawei","model":"FreeClip","price":null,"qty":1,"units":["4225"]},{"brand":"Huawei","model":"M-Pencil","price":null,"qty":4,"units":["1879","6843","8326","6016"]},{"brand":"Huawei","model":"Mate 30 256GB","price":null,"qty":1,"units":["4499 · 256"]},{"brand":"Huawei","model":"MatePad 11.5 8/256","price":null,"qty":1,"units":["1320"]},{"brand":"Huawei","model":"MatePad 11.5 8/256 Paper","price":null,"qty":1,"units":["2611"]},{"brand":"Huawei","model":"MatePad 11.5S 8/256","price":null,"qty":1,"units":["2522 · 8/256"]},{"brand":"Huawei","model":"MatePad 12X 12/256","price":null,"qty":1,"units":["3328"]},{"brand":"Huawei","model":"Nova Y74","price":null,"qty":1,"units":["7928"]},{"brand":"Huawei","model":"Nova Y74 8/256","price":null,"qty":2,"units":["3718","6850"]},{"brand":"Huawei","model":"Watch GT 6 46mm","price":null,"qty":1,"units":["1581 · 46mm"]},{"brand":"Infinix","model":"Hot 9 Play 64GB","price":null,"qty":1,"units":["8411 · play 64"]},{"brand":"Infinix","model":"Smart 20 4/128","price":null,"qty":1,"units":["0367 · 4/128"]},{"brand":"Nokia","model":"110","price":null,"qty":1,"units":["3259"]},{"brand":"Oppo","model":"A38 4/128","price":null,"qty":1,"units":["5352 · 4/128"]},{"brand":"Oppo","model":"A6 6/128","price":null,"qty":1,"units":["7290"]},{"brand":"Oppo","model":"A6 Pro 4G","price":null,"qty":2,"units":["4532","5919"]},{"brand":"Oppo","model":"A6 Pro 5G","price":null,"qty":1,"units":["7352"]},{"brand":"Oppo","model":"A6 Pro 5G 8/256","price":null,"qty":1,"units":["0593"]},{"brand":"Oppo","model":"A6 Pro 8/256","price":null,"qty":1,"units":["0896"]},{"brand":"Oppo","model":"A6x 4/128","price":null,"qty":1,"units":["7575 · 4/128"]},{"brand":"Oppo","model":"A77s","price":null,"qty":1,"units":["6774 · mm"]},{"brand":"Oppo","model":"Find X9 Pro","price":null,"qty":1,"units":["2855 · pro"]},{"brand":"Oppo","model":"Find X9 Pro 16/512","price":null,"qty":1,"units":["6918"]},{"brand":"Oppo","model":"Reno 11F 5G 8/256","price":null,"qty":1,"units":["9634 · 8/256"]},{"brand":"Oppo","model":"Reno 11F 8/256","price":null,"qty":1,"units":["5558 · 8/256"]},{"brand":"Oppo","model":"Reno 14 Pro 12/512","price":null,"qty":1,"units":["0151 · 12/512"]},{"brand":"Oppo","model":"Reno 15 12/256","price":null,"qty":1,"units":["5638 · mm"]},{"brand":"Oppo","model":"Reno 15 12/512","price":null,"qty":1,"units":["5516"]},{"brand":"Oppo","model":"Reno 15 Pro 12/512","price":null,"qty":1,"units":["9138 · 12/512"]},{"brand":"Oppo","model":"Reno 15F 12/256","price":null,"qty":1,"units":["8291"]},{"brand":"Oppo","model":"Reno 15F 8/256","price":null,"qty":1,"units":["8411"]},{"brand":"Oppo","model":"Reno 2 256GB","price":null,"qty":1,"units":["2091 · 256"]},{"brand":"Realme","model":"C100i 4/128","price":null,"qty":1,"units":["5311 · 4/128"]},{"brand":"Realme","model":"C71 6/128","price":null,"qty":1,"units":["8252 · 6/128"]},{"brand":"Realme","model":"Note 60 8/256","price":null,"qty":1,"units":["2185 · 8/256"]},{"brand":"Samsung","model":"Galaxy A07 6/128","price":null,"qty":1,"units":["3690 · 6/128"]},{"brand":"Samsung","model":"Galaxy A13","price":null,"qty":1,"units":["2224 · abo"]},{"brand":"Samsung","model":"Galaxy A13 4/128","price":null,"qty":1,"units":["9965"]},{"brand":"Samsung","model":"Galaxy A27 8/256","price":null,"qty":1,"units":["0692 · 8/256"]},{"brand":"Samsung","model":"Galaxy A36 8/256","price":null,"qty":2,"units":["8626 · 8/256","0228 · 8/256"]},{"brand":"Samsung","model":"Galaxy A57 12/512","price":null,"qty":1,"units":["3381 · 12/512"]},{"brand":"Samsung","model":"Galaxy Buds Plus","price":null,"qty":1,"units":["hpnv · samsung"]},{"brand":"Samsung","model":"Galaxy Note 20 Ultra","price":null,"qty":1,"units":["8350 · ultra"]},{"brand":"Samsung","model":"Galaxy S24 Ultra 12/512","price":null,"qty":1,"units":["0975 · 12/512"]},{"brand":"Samsung","model":"Galaxy S25 Ultra 12/256","price":null,"qty":1,"units":["0512 · دولي"]},{"brand":"Samsung","model":"Galaxy S25 Ultra 12/512","price":null,"qty":3,"units":["2236","9326","9885"]},{"brand":"Samsung","model":"Galaxy Tab A6","price":null,"qty":1,"units":["بنت خال استاذ كمال"]},{"brand":"Samsung","model":"Galaxy Z Fold 3 256GB","price":null,"qty":1,"units":["2743 · 256"]},{"brand":"Samsung","model":"Galaxy Z Fold 5 12/512","price":null,"qty":3,"units":["4065 · 12/512","6335 · 12/512","1694 · 12/512"]},{"brand":"Samsung","model":"Galaxy Z Fold 6 12/256","price":null,"qty":1,"units":["6320 · 12/256"]},{"brand":"Tecno","model":"Spark 30 8/256","price":null,"qty":1,"units":["9758 · 8/256"]},{"brand":"Vivo","model":"V70 5G 12/512","price":null,"qty":1,"units":["1573 · 5g 12/512"]},{"brand":"Vivo","model":"Y05 4/128","price":null,"qty":2,"units":["0057 · 4/128","4138 · 4/128"]},{"brand":"Vivo","model":"Y11d 4/128","price":null,"qty":2,"units":["1579","0578"]},{"brand":"Vivo","model":"Y11d 6/128","price":null,"qty":2,"units":["9631","9116"]},{"brand":"Vivo","model":"Y500 6/256","price":null,"qty":1,"units":["4213"]},{"brand":"Vivo","model":"Y500 8/256","price":null,"qty":1,"units":["7638"]},{"brand":"Xiaomi","model":"Pad 2 8/256","price":null,"qty":1,"units":["0522 · 8/256"]},{"brand":"Xiaomi","model":"Redmi 13 256GB","price":null,"qty":1,"units":["9443 · 256"]},{"brand":"Meta","model":"Meta S3","price":null,"qty":1,"units":["S3"],"old":["أخرى","Meta S3"]},{"brand":"Xiaomi","model":"Redmi Note 17 6/256","price":null,"qty":1,"units":["2889 · 6/256"],"old":["أخرى","Note 17 6/256"]},{"brand":"أخرى","model":"Pand 11","price":null,"qty":1,"units":["0630 · 11"]},{"brand":"Xiaomi","model":"Redmi Watch 5 Active","price":null,"qty":1,"units":["9515 · active"],"old":["أخرى","Watch 5 Active"]}];
 
   $("importBtn").onclick = async () => {
     if (!isAdmin) return;
@@ -359,20 +676,35 @@
     // لازم قراءة من السيرفر نفسه قبل الاستيراد، علشان مفيش حاجة تتكتب فوقها
     try { existing = (await getDocsFromServer(collection(db, COL))).docs; }
     catch (e) { fail("مش قادر أقرا الأجهزة الحالية، الاستيراد اتلغى", e); return; }
-    const have = new Set();
+    // الموجود: بنضيف له أكواد القطع بس (مرة واحدة). السعر والكمية مبيتغيروش
+    const have = new Map();
     existing.forEach(d => {
       const x = d.data();
-      have.add(d.id);
-      have.add(nameKey(x.brand, x.model));
+      have.set(nameKey(x.brand, x.model), d);
+      if (!have.has(d.id)) have.set(d.id, d);
     });
-    const todo = SEED.filter(x => !have.has(slug(x.brand, x.model)) && !have.has(nameKey(x.brand, x.model)));
-    if (!todo.length) { alert("كل الأجهزة موجودة بالفعل"); return; }
-    if (!confirm(`هيتضاف ${todo.length} صنف من شيت المخزن (الأسعار فاضية لحد ما تحددها). نكمّل؟`)) return;
+    const writes = [];
+    SEED.forEach(x => {
+      const names = [[x.brand, x.model], ...(x.old ? [x.old] : [])];
+      let d;
+      for (const [b, m] of names) d ||= have.get(nameKey(b, m)) || have.get(slug(b, m));
+      if (!d) {
+        writes.push([slug(x.brand, x.model), { brand: x.brand, model: x.model, price: null, qty: x.qty, units: x.units, updatedAt: Date.now() }]);
+        return;
+      }
+      const cur = d.data();
+      if (cur.deleted) return;
+      const patch = {};
+      if (cur.units === undefined) patch.units = x.units;
+      if (x.old && nameKey(cur.brand, cur.model) === nameKey(...x.old)) { patch.brand = x.brand; patch.model = x.model; }
+      if (Object.keys(patch).length) writes.push([d.id, patch]);
+    });
+    if (!writes.length) { alert("كل أجهزة الشيت متسجلة بالفعل"); return; }
+    if (!confirm(`هيتسجل أو يتحدث ${writes.length} موديل من الشيت (الأسعار والكميات الموجودة مش هتتغير). نكمّل؟`)) return;
     try {
-      for (let i = 0; i < todo.length; i += 400) {
+      for (let i = 0; i < writes.length; i += 400) {
         const batch = writeBatch(db);
-        todo.slice(i, i + 400).forEach(x => batch.set(doc(db, COL, slug(x.brand, x.model)),
-          { brand: x.brand, model: x.model, price: null, qty: x.qty, updatedAt: Date.now() }));
+        writes.slice(i, i + 400).forEach(([id, data]) => batch.set(doc(db, COL, id), data, { merge: true }));
         await batch.commit();
       }
       alert("تم الاستيراد ✅");
