@@ -89,6 +89,11 @@
   .move.off div{opacity:.45;text-decoration:line-through}
   .seg{display:flex;gap:8px;margin-bottom:12px}
   .seg button{flex:1}
+  .irow{border:1px solid var(--border);border-radius:12px;padding:10px;margin-top:10px}
+  .irow.skip{opacity:.55}
+  .irow .top{display:flex;gap:8px;align-items:center;font-weight:700;font-size:14px;margin-bottom:8px;overflow-wrap:anywhere}
+  .warn{color:var(--danger);font-size:12.5px;font-weight:700;margin-top:6px}
+  .ok{color:var(--success);font-size:12.5px;font-weight:700;margin-top:6px}
 </style>
 </head>
 <body>
@@ -133,6 +138,16 @@
   </section>
 
   <section id="viewSales" class="hidden">
+    <div class="card">
+      <h3>رفع ملف مبيعات أو شراء (Excel / CSV / PDF)</h3>
+      <input type="file" id="file" accept=".xlsx,.xls,.csv,.pdf" multiple>
+      <div class="units">مفيش حاجة بتتغير في المخزون غير لما تراجع وتوافق. الأفضل Excel أو CSV علشان العربي بيظهر صح.</div>
+      <div id="preview"></div>
+      <div class="controls hidden" id="iActions" style="margin:12px 0 0">
+        <button class="btn primary" id="iOk">موافق، نفّذ على المخزون</button>
+        <button class="btn" id="iCancel">إلغاء</button>
+      </div>
+    </div>
     <div class="card">
       <div class="seg">
         <button class="btn active" id="tSale">بيع مستعمل (ينقص المخزون)</button>
@@ -261,7 +276,7 @@
     if (unsub) { unsub(); unsub = null; }
     if (membersUnsub) { membersUnsub(); membersUnsub = null; }
     if (movesUnsub) { movesUnsub(); movesUnsub = null; }
-    moves = []; showView("viewStock");
+    moves = []; showView("viewStock"); closeImport();
     if (!user) {
       isAdmin = false; canEdit = false; items = []; members = [];
       $("loginScreen").classList.remove("hidden");
@@ -536,35 +551,47 @@
     const note = $("sNote").value.trim();
     $("sSave").disabled = true;
     try {
-      await runTransaction(db, async tx => {
-        let ref, old = null;
-        if (existing) {
-          ref = doc(db, COL, existing.id);
-          const snap = await tx.get(ref);
-          if (snap.exists() && !snap.data().deleted) old = snap.data();
-          if (!old) throw new Error("الجهاز ده اتحذف");
-        } else ref = await newRef(tx, brand, model);
-        const have = Number(old?.qty || 0);
-        const units = [...(old?.units || [])];
-        if (sale) {
-          if (qty > have) throw new Error(`المتاح في المخزون ${have} بس`);
-          if (unit) {
-            const k = units.indexOf(unit);
-            if (k < 0) throw new Error("الجهاز ده اتباع قبل كده");
-            units.splice(k, 1);
-          }
-        } else if (unit) units.push(unit);
-        const stock = { qty: sale ? have - qty : have + qty, units, updatedAt: Date.now() };
-        if (old) tx.update(ref, stock);
-        else tx.set(ref, { brand, model, price: null, ...stock });
-        tx.set(doc(collection(db, "used_moves")), { type: mode, itemId: ref.id, brand, model: old?.model || model,
-          unit, qty, price, note, by: auth.currentUser.email, at: Date.now(), cancelled: false });
-      });
+      await recordMove({ type: mode, existing, brand, model, unit, qty, price, note, at: Date.now() });
       $("sMsg").textContent = `اتسجل ${sale ? "البيع" : "الشراء"} ✅ ${model}`;
       $("sNote").value = ""; $("sCode").value = ""; $("sQty").value = 1; lockQty(); defaultPrice();
     } catch (e) { fail("فشل التسجيل", e); }
     finally { $("sSave").disabled = false; }
   };
+
+  async function recordMove({ type, existing, brand, model, unit, qty, price, note, at, id, listPrice }) {
+    const sale = type === "sale";
+    return runTransaction(db, async tx => {
+      const mRef = id ? doc(db, "used_moves", id) : doc(collection(db, "used_moves"));
+      if (id) {
+        const prev = await tx.get(mRef);
+        if (prev.exists() && !prev.data().cancelled) throw new Error("السطر ده اتسجل قبل كده");
+      }
+      let ref, old = null;
+      if (existing) {
+        ref = doc(db, COL, existing.id);
+        const snap = await tx.get(ref);
+        if (snap.exists() && !snap.data().deleted) old = snap.data();
+        if (!old) throw new Error("الجهاز ده اتحذف");
+      } else ref = await newRef(tx, brand, model);
+      const have = Number(old?.qty || 0);
+      const units = [...(old?.units || [])];
+      if (sale) {
+        if (qty > have) throw new Error(`المتاح في المخزون ${have} بس`);
+        if (unit) {
+          const k = units.indexOf(unit);
+          if (k < 0) throw new Error("الجهاز ده اتباع قبل كده");
+          units.splice(k, 1);
+        }
+      } else if (unit) units.push(unit);
+      const stock = { qty: sale ? have - qty : have + qty, units, updatedAt: Date.now() };
+      if (listPrice !== null && listPrice !== undefined) stock.price = listPrice;
+      if (old) tx.update(ref, stock);
+      else tx.set(ref, { brand, model, price: null, ...stock });
+      tx.set(mRef, { type, itemId: ref.id, brand: old?.brand || brand, model: old?.model || model,
+        unit, qty, price, note, by: auth.currentUser.email, at, cancelled: false });
+      return ref.id;
+    });
+  }
 
   function renderMoves() {
     $("moves").innerHTML = moves.map(m => `<div class="move ${m.cancelled ? "off" : ""}">
@@ -600,6 +627,196 @@
       });
     } catch (e) { fail("فشل الإلغاء", e); }
   }
+
+  // ===== رفع ملفات المبيعات والشراء =====
+  let rows = [];
+  const num = v => { const t = String(v ?? "").replace(/,/g, "").trim(); return t === "" || isNaN(t) ? null : Number(t); };
+  const codeOf = u => String(u).split(" · ")[0].trim().toLowerCase();
+  // بيقارن الموديل من غير الكلام الزيادة: "ip 13 128" = "iPhone 13 128GB"
+  const modelKey = t => String(t).toLowerCase().replace(/\b(iphone|ip|apple|samsung|galaxy|honor|oppo|vivo|realme|redmi|xiaomi)\b/g, "")
+    .replace(/(\d)\s*gb\b/g, "$1").replace(/\+/g, "plus").replace(/[^a-z0-9]/g, "");
+
+  function parseName(raw) {
+    const m = raw.match(/\(([a-z0-9]{3,6})\)/i);
+    const model = (m ? raw.slice(0, m.index) : raw).trim();
+    const rest = m ? raw.slice(m.index + m[0].length).trim() : "";
+    return { model, code: m ? m[1] : "", unit: m ? [m[1], rest].filter(Boolean).join(" · ") : "" };
+  }
+  function prettyModel(brand, t) {
+    if (brand === "Apple") return "iPhone " + t.replace(/^(iphone|ip)\s*/i, "").replace(/ (64|128|256|512)$/, " $1GB");
+    return brand === "Samsung" && /^[as]\d/i.test(t) ? "Galaxy " + t : t;
+  }
+  function guessBrand(t) {
+    const x = t.toLowerCase();
+    const rules = [["Honor", /honor|magic|^x\d/], ["Oppo", /oppo|reno|find|^a\dx?\b|a6 pro/], ["Samsung", /samsung|^s\d\d|^a\d\d|fold|flip|^note ?(10|20)\b/],
+      ["Realme", /realme|^c\d\d|^note ?[5-9]0/], ["Vivo", /vivo|^y\d|^v\d\d/], ["Xiaomi", /xiaomi|redmi|poco|^mi /], ["Huawei", /huawei|nova|mate/],
+      ["Infinix", /infinix|^hot|^smart/], ["Tecno", /tecno|spark/], ["Apple", /^ip|iphone|pro max|^1[1-8]\b|ipad|air ?pods|pencil/]];
+    return rules.find(([, r]) => r.test(x))?.[0] || "أخرى";
+  }
+
+  async function readSheet(file) {
+    const XLSX = await import("https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs");
+    const buf = await file.arrayBuffer();
+    let wb;
+    if (/\.csv$/i.test(file.name)) {
+      let text;
+      try { text = new TextDecoder("utf-8", { fatal: true }).decode(buf); }
+      catch { text = new TextDecoder("windows-1256").decode(buf); }
+      wb = XLSX.read(text, { type: "string", raw: true });
+    } else wb = XLSX.read(buf, { type: "array" });
+    const grid = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: "" });
+    const h = grid.findIndex(r => r.some(c => String(c).includes("اسم المنتج")));
+    if (h < 0) throw new Error("مش لاقي عمود «اسم المنتج»");
+    const head = grid[h].map(String);
+    const col = word => head.findIndex(c => c.includes(word));
+    const [n, d, c, b, sp] = ["اسم المنتج", "التاريخ", "العميل", "سعر الشراء", "سعر البيع"].map(col);
+    const type = head.some(x => x.includes("المفترض")) || file.name.includes("شراء") ? "buy" : "sale";
+    return grid.slice(h + 1).filter(r => String(r[n] ?? "").trim()).map(r => ({
+      type, name: String(r[n]).trim(), date: String(r[d] ?? ""), customer: String(r[c] ?? "").trim(), cost: num(r[b]), sell: num(r[sp]) }));
+  }
+
+  async function readPdf(file) {
+    const base = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/";
+    const pdfjs = await import(base + "pdf.min.mjs");
+    pdfjs.GlobalWorkerOptions.workerSrc = base + "pdf.worker.min.mjs";
+    const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+    const out = [];
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const items = (await (await pdf.getPage(p)).getTextContent()).items.filter(i => i.str.trim())
+        .map(i => ({ t: i.str.trim(), x: i.transform[4], y: i.transform[5] }));
+      const starts = items.filter(i => /^\d{4}-\d\d-\d\d$/.test(i.t)).sort((a, b) => b.y - a.y);
+      starts.forEach((s, k) => {
+        const block = items.filter(i => i.y <= s.y + 3 && (k + 1 >= starts.length || i.y > starts[k + 1].y + 3));
+        const prices = block.filter(i => Math.abs(i.y - s.y) < 3 && i.x > s.x && /^\d+(\.\d+)?$/.test(i.t)).sort((a, b) => a.x - b.x);
+        if (prices.length < 2) return;
+        const name = block.filter(i => i.x > prices[1].x + 10).sort((a, b) => b.y - a.y || a.x - b.x)
+          .map(i => i.t).join(" ").replace(/(\d) %/g, "$1%");
+        const time = block.find(i => /^\d\d:\d\d:\d\d/.test(i.t))?.t || "";
+        out.push({ type: file.name.includes("شراء") ? "buy" : "sale", name, date: `${s.t} ${time}`, customer: "", cost: num(prices[0].t), sell: num(prices[1].t) });
+      });
+    }
+    return out;
+  }
+
+  // بيحدد الجهاز المناسب في المخزون لكل سطر
+  function match(r) {
+    const p = parseName(r.name);
+    const list = live(), key = modelKey(p.model);
+    const byCode = p.code ? list.filter(i => (i.units || []).some(u => codeOf(u) === p.code.toLowerCase())) : [];
+    const byModel = list.filter(i => modelKey(i.model) === key).sort((a, b) => Number(b.qty) - Number(a.qty));
+    const it = byCode.find(i => modelKey(i.model) === key) || byModel[0] || byCode[0];
+    Object.assign(r, { code: p.code, itemId: it ? it.id : (r.type === "buy" ? "__new" : ""), brand: guessBrand(p.model), model: prettyModel(guessBrand(p.model), p.model),
+      unit: r.type === "buy" ? p.unit : "", qty: 1, price: r.type === "buy" ? r.cost : r.sell, listPrice: r.sell, done: false });
+    pickUnit(r);
+    r.on = !problem(r);
+  }
+  function pickUnit(r) {
+    if (r.type !== "sale") return;
+    const it = items.find(x => x.id === r.itemId);
+    r.unit = (r.code && it?.units?.find(u => codeOf(u) === r.code.toLowerCase())) || "";
+  }
+  const moveId = r => "imp-" + encodeURIComponent(`${r.type}|${r.date}|${r.name}`).replace(/\./g, "_").slice(0, 700);
+  const bought = r => r.type === "sale" && r.code && rows.find(x => x !== r && (x.on || x.done) && x.type === "buy" && x.code === r.code && x.date <= r.date);
+  function problem(r) {
+    if (moves.some(m => m.id === moveId(r) && !m.cancelled)) return "السطر ده اتسجل قبل كده";
+    const it = items.find(x => x.id === r.itemId);
+    if (r.type === "sale") {
+      if (bought(r)) return "";
+      if (!it) return "مش لاقي الجهاز ده في المخزون، اختاره بنفسك";
+      if (Number(it.qty || 0) < r.qty) return "مفيش رصيد من الموديل ده";
+      if (r.code && !r.unit && it.units?.length) return `الكود ${r.code} مش موجود في المخزون، راجع قبل ما تعلّم عليه`;
+    } else if (r.code && live().some(i => (i.units || []).some(u => codeOf(u) === r.code.toLowerCase())))
+      return `الكود ${r.code} موجود بالفعل في المخزون`;
+    return "";
+  }
+
+  function renderPreview() {
+    const sorted = live().slice().sort((a, b) => `${a.brand} ${a.model}`.localeCompare(`${b.brand} ${b.model}`, undefined, { numeric: true }));
+    const option = (v, t, sel) => `<option value="${esc(v)}" ${v === sel ? "selected" : ""}>${esc(t)}</option>`;
+    $("preview").innerHTML = rows.map((r, k) => {
+      const it = items.find(x => x.id === r.itemId);
+      const warn = r.done ? "" : problem(r);
+      const fld = (label, key, value, type = "text") => `<label>${label}<input type="${type}" data-k="${k}" data-f="${key}" value="${esc(value ?? "")}"></label>`;
+      return `<div class="irow ${r.on ? "" : "skip"}">
+        <div class="top"><input type="checkbox" data-k="${k}" data-f="on" ${r.on ? "checked" : ""} ${r.done ? "disabled" : ""}>
+          <span>${r.type === "sale" ? "🔴 بيع" : "🟢 شراء"} · <bdi>${esc(r.name)}</bdi></span></div>
+        <div class="form">
+          <label>النوع<select data-k="${k}" data-f="type">${option("sale", "بيع", r.type)}${option("buy", "شراء", r.type)}</select></label>
+          <label>الجهاز في المخزون<select data-k="${k}" data-f="itemId">
+            ${r.type === "buy" ? option("__new", "➕ موديل جديد", r.itemId) : option("", "اختار الجهاز", r.itemId)}
+            ${sorted.map(i => option(i.id, `${i.brand} ${i.model} (${i.qty})`, r.itemId)).join("")}</select></label>
+          ${r.type === "buy" && r.itemId === "__new" ? fld("الشركة", "brand", r.brand) + fld("الموديل", "model", r.model) : ""}
+          ${r.type === "buy" ? fld("كود الجهاز وحالته", "unit", r.unit) : `<label>القطعة<select data-k="${k}" data-f="unit">${option("", "بدون تحديد", r.unit)}${(it?.units || []).map(u => option(u, u, r.unit)).join("")}</select></label>`}
+          ${fld("الكمية", "qty", r.qty, "number")}
+          ${fld(r.type === "buy" ? "سعر الشراء" : "سعر البيع", "price", r.price, "number")}
+          ${r.type === "buy" ? fld("سعر البيع في القايمة", "listPrice", r.listPrice, "number") : ""}
+        </div>
+        ${!r.done && bought(r) ? '<div class="ok">هيتسجل شراه من الملف الأول وبعدين يتباع</div>' : ""}
+        ${r.done ? '<div class="ok">اتنفذ ✅</div>' : warn ? `<div class="warn">${esc(warn)}</div>` : ""}
+        ${r.error ? `<div class="warn">${esc(r.error)}</div>` : ""}</div>`;
+    }).join("");
+    $("preview").querySelectorAll("[data-f]").forEach(el => el.onchange = () => {
+      const r = rows[el.dataset.k], f = el.dataset.f;
+      if (f === "on") r.on = el.checked;
+      else if (["qty", "price", "listPrice"].includes(f)) r[f] = num(el.value);
+      else r[f] = el.value.trim();
+      if (f === "type") match(r);
+      if (f === "itemId") pickUnit(r);
+      r.error = "";
+      renderPreview();
+    });
+    $("iActions").classList.toggle("hidden", !rows.length);
+  }
+
+  $("file").onchange = async () => {
+    rows = [];
+    try {
+      for (const f of $("file").files) rows.push(...await (/\.pdf$/i.test(f.name) ? readPdf(f) : readSheet(f)));
+      // لو رفع نفس العملية PDF و Excel مع بعض، تتحسب مرة واحدة
+      const seen = new Map();
+      rows.forEach(r => {
+        const id = `${r.type}|${r.date.slice(0, 19)}|${parseName(r.name).code || r.name}`;
+        if (!seen.has(id) || r.name.length > seen.get(id).name.length) seen.set(id, r);
+      });
+      rows = [...seen.values()].sort((a, b) => a.date.localeCompare(b.date));
+      rows.forEach(r => r.on = false);
+      rows.forEach(match);
+      rows.forEach(r => { if (bought(r)) r.on = true; });
+      if (!rows.length) alert("مفيش سطور في الملف");
+    } catch (e) { rows = []; fail("مش قادر أقرا الملف", e); }
+    renderPreview();
+  };
+  const closeImport = () => { rows = []; $("file").value = ""; renderPreview(); };
+  $("iCancel").onclick = closeImport;
+
+  $("iOk").onclick = async () => {
+    const todo = rows.filter(r => r.on && !r.done);
+    if (!todo.length) return alert("علّم على السطور اللي عايز تنفذها");
+    const count = t => todo.filter(r => r.type === t).length;
+    if (!confirm(`هيتنفذ ${count("sale")} بيع و ${count("buy")} شراء على المخزون. نكمّل؟`)) return;
+    $("iOk").disabled = true;
+    let ok = 0;
+    for (const r of todo) {
+      try {
+        const buy = bought(r);
+        if (buy && !buy.done) throw new Error("الشراء بتاع الجهاز ده ما اتسجلش");
+        const picked = buy ? buy.saved : r.itemId && r.itemId !== "__new" ? items.find(x => x.id === r.itemId) : null;
+        const unit = buy ? buy.unit : r.unit;
+        if (r.type === "sale" && !picked) throw new Error("اختار الجهاز من المخزون");
+        const brand = picked?.brand || r.brand, model = picked?.model || r.model;
+        if (!brand || !model) throw new Error("اكتب الشركة والموديل");
+        if (!Number.isInteger(r.qty) || r.qty < 1) throw new Error("الكمية غير صحيحة");
+        const at = Date.parse(r.date.slice(0, 19).replace(" ", "T")) || Date.now();
+        const id = await recordMove({ type: r.type, existing: picked || findItem(brand, model), brand, model, unit, qty: r.qty, price: r.price,
+          listPrice: r.type === "buy" ? r.listPrice : null, note: r.customer || r.name, at, id: moveId(r) });
+        r.saved = { id, brand, model };
+        r.done = true; r.on = false; r.error = ""; ok++;
+      } catch (e) { r.error = "ما اتنفذش: " + (e.code || e.message); }
+    }
+    $("iOk").disabled = false;
+    renderPreview();
+    alert(`اتنفذ ${ok} من ${todo.length}`);
+  };
 
   // ===== لوحة التحكم =====
   function renderStats() {
