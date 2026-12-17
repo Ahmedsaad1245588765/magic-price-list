@@ -11,7 +11,7 @@
   body{margin:0;font-family:'Cairo','Segoe UI',Tahoma,Arial,sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
   header{background:linear-gradient(125deg,#1a2a4a,#24365f 60%,#2f2158);color:#fff;padding:16px 22px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;position:sticky;top:0;z-index:50}
   header h1{margin:0;font-size:19px;font-weight:800}
-  #userBox{display:flex;align-items:center;gap:10px;font-size:13px}
+  #userBox{display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:13px}
   .btn{font-family:inherit;font-weight:700;cursor:pointer;border-radius:10px;border:1px solid var(--border);padding:9px 18px;font-size:14px;background:#fff;color:var(--text)}
   .btn.primary{background:linear-gradient(120deg,var(--accent),#ffb17a);color:#fff;border:none}
   .btn.danger{background:#fdecea;color:var(--danger);border-color:#f7c9c5}
@@ -102,6 +102,7 @@
 <header>
   <h1>📱 أسعار الموبايلات المستعملة</h1>
   <div id="userBox" class="hidden">
+    <button class="btn ghost admin-only hidden" id="eyeBtn"></button>
     <button class="btn ghost admin-only hidden" id="membersBtn">👥 الأعضاء</button>
     <span id="userEmail"></span>
     <button class="btn ghost" id="signOutBtn">خروج</button>
@@ -253,7 +254,7 @@
   const COL = "used_phones";
 
   const $ = id => document.getElementById(id);
-  let isAdmin = false, canEdit = false, openedQty = 0, members = [], membersUnsub = null, items = [], activeBrand = "الكل", editingId = null, unsub = null, movesUnsub = null, moves = [], mode = "sale";
+  let isAdmin = false, canEdit = false, openedQty = 0, members = [], membersUnsub = null, items = [], activeBrand = "الكل", editingId = null, unsub = null, movesUnsub = null, settingsUnsub = null, hidePrices = true, moves = [], mode = "sale";
 
   const fmt = n => Number(n || 0).toLocaleString("ar-EG");
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -277,6 +278,8 @@
     if (unsub) { unsub(); unsub = null; }
     if (membersUnsub) { membersUnsub(); membersUnsub = null; }
     if (movesUnsub) { movesUnsub(); movesUnsub = null; }
+    if (settingsUnsub) { settingsUnsub(); settingsUnsub = null; }
+    hidePrices = true;
     moves = []; shownPrices.clear(); showView("viewStock"); closeImport();
     if (!user) {
       isAdmin = false; canEdit = false; items = []; members = [];
@@ -305,6 +308,12 @@
     $("app").classList.remove("hidden");
     document.querySelectorAll(".admin-only").forEach(el => el.classList.toggle("hidden", !isAdmin));
     document.querySelectorAll(".edit-only").forEach(el => el.classList.toggle("hidden", !canEdit));
+    showEyeBtn();
+    // إعداد إخفاء الأسعار: الأدمن بس اللي يغيره، وبيتطبق على الكل
+    settingsUnsub = onSnapshot(doc(db, "settings", "app"), snap => {
+      hidePrices = snap.data()?.hidePrices !== false;
+      shownPrices.clear(); showEyeBtn(); render();
+    }, () => {});
     unsub = onSnapshot(collection(db, COL), snap => {
       items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       render(); refreshForms();
@@ -325,6 +334,7 @@
     }
   });
 
+  function showEyeBtn() { $("eyeBtn").textContent = hidePrices ? "🙈 الأسعار مخفية (اضغط للإظهار)" : "👁 الأسعار ظاهرة (اضغط للإخفاء)"; }
   const shownPrices = new Set(); // الأسعار اللي اتضغط على عينها
   function render() {
     const brands = [...new Set(live().map(i => i.brand).filter(Boolean))].sort((a, b) => a.localeCompare(b));
@@ -361,7 +371,7 @@
             ? `<button class="btn" data-q="${esc(i.id)}" data-d="-1">−</button> <b style="margin:0 6px">${q}</b> <button class="btn" data-q="${esc(i.id)}" data-d="1">+</button>`
             : (q > 0 ? `<b>${q}</b>` : `<span style="color:var(--danger);font-weight:700">نفذ</span>`);
           const priceCell = (i.price !== null && i.price !== undefined && i.price !== "")
-            ? `<button class="eye" data-eye="${esc(i.id)}" title="إظهار / إخفاء السعر">${shownPrices.has(i.id) ? `${fmt(i.price)} ج 🙈` : "👁"}</button>` : `<span style="color:var(--muted);font-weight:400">لسه متحددش</span>`;
+            ? !hidePrices ? `${fmt(i.price)} ج` : `<button class="eye" data-eye="${esc(i.id)}" title="إظهار / إخفاء السعر">${shownPrices.has(i.id) ? `${fmt(i.price)} ج` : "👁"}</button>` : `<span style="color:var(--muted);font-weight:400">لسه متحددش</span>`;
           return `<tr>
           <td>${esc(i.model)}${canEdit && i.units?.length ? `<div class="units">${i.units.map(esc).join(" ، ")}</div>` : ""}</td>
           <td class="price">${priceCell}</td>
@@ -391,6 +401,11 @@
     }
   }
   $("search").oninput = render;
+  $("eyeBtn").onclick = async () => {
+    if (!isAdmin) return;
+    try { await setDoc(doc(db, "settings", "app"), { hidePrices: !hidePrices }, { merge: true }); }
+    catch (e) { fail("فشل تغيير الإعداد، اتأكد إنك نشرت القواعد الجديدة", e); }
+  };
   $("pMin").oninput = $("pMax").oninput = $("inStock").onchange = render;
   $("pClear").onclick = () => { $("pMin").value = $("pMax").value = $("search").value = ""; render(); };
 
