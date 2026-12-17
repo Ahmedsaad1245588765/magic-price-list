@@ -95,6 +95,15 @@
   .warn{color:var(--danger);font-size:12.5px;font-weight:700;margin-top:6px}
   .ok{color:var(--success);font-size:12.5px;font-weight:700;margin-top:6px}
   .eye{font-family:inherit;cursor:pointer;background:#f1f3f8;border:1px solid var(--border);border-radius:10px;padding:5px 12px;font-size:16px;font-weight:800;color:var(--success);white-space:nowrap}
+  .dup{background:#fff5e6;border:1px solid #ffc27a;border-radius:10px;padding:8px 10px;margin-bottom:8px;font-size:12.5px}
+  .dup div{margin-top:4px;overflow-wrap:anywhere}
+  #iSummary{margin:12px 0 0}
+  #iSummary .stat{box-shadow:none;border:1px solid var(--border)}
+  .irow .rowbtns{display:flex;gap:8px;margin-top:10px}
+  .irow .one{flex:1}
+  .uploads{display:flex;gap:10px}
+  .uploads label{flex:1;min-width:0;border:2px dashed var(--border);border-radius:12px;padding:12px;font-weight:700;font-size:14px;text-align:center;cursor:pointer}
+  .uploads input{display:block;width:100%;margin-top:8px;font-size:11px}
 </style>
 </head>
 <body>
@@ -142,11 +151,15 @@
   <section id="viewSales" class="hidden">
     <div class="card">
       <h3>رفع ملف مبيعات أو شراء (Excel / CSV / PDF)</h3>
-      <input type="file" id="file" accept=".xlsx,.xls,.csv,.pdf" multiple>
+      <div class="uploads">
+        <label>🔴 رفع ملف البيع<input type="file" id="fileSale" accept=".xlsx,.xls,.csv,.pdf" multiple></label>
+        <label>🟢 رفع ملف المشتريات<input type="file" id="fileBuy" accept=".xlsx,.xls,.csv,.pdf" multiple></label>
+      </div>
       <div class="units">مفيش حاجة بتتغير في المخزون غير لما تراجع وتوافق. الأفضل Excel أو CSV علشان العربي بيظهر صح.</div>
+      <div class="stats hidden" id="iSummary"></div>
       <div id="preview"></div>
       <div class="controls hidden" id="iActions" style="margin:12px 0 0">
-        <button class="btn primary" id="iOk">موافق، نفّذ على المخزون</button>
+        <button class="btn primary" id="iOk">موافق، نفّذ كل المتعلّم</button>
         <button class="btn" id="iCancel">إلغاء</button>
       </div>
     </div>
@@ -714,7 +727,7 @@
         const name = block.filter(i => i.x > prices[1].x + 10).sort((a, b) => b.y - a.y || a.x - b.x)
           .map(i => i.t).join(" ").replace(/(\d) %/g, "$1%");
         const time = block.find(i => /^\d\d:\d\d:\d\d/.test(i.t))?.t || "";
-        out.push({ type: file.name.includes("شراء") ? "buy" : "sale", name, date: `${s.t} ${time}`, customer: "", cost: num(prices[0].t), sell: num(prices[1].t) });
+        out.push({ type: file.name.includes("شراء") ? "buy" : file.name.includes("مبيعات") || file.name.includes("بيع") ? "sale" : null, name, date: `${s.t} ${time}`, customer: "", cost: num(prices[0].t), sell: num(prices[1].t) });
       });
     }
     return out;
@@ -739,9 +752,26 @@
   }
   const moveId = r => "imp-" + encodeURIComponent(`${r.type}|${r.date}|${r.name}`).replace(/\./g, "_").slice(0, 700);
   const bought = r => r.type === "sale" && r.code && rows.find(x => x !== r && (x.on || x.done) && x.type === "buy" && x.code === r.code && x.date <= r.date);
+  const sameType = r => r.code && rows.find(x => x !== r && x.type === r.type && x.code.toLowerCase() === r.code.toLowerCase());
+  // كل الأجهزة اللي ليها نفس السريال: في الملف وفي المخزون وفي الحركات القديمة
+  function duplicates(r) {
+    if (!r.code) return "";
+    const c = r.code.toLowerCase(), list = [];
+    const inFile = rows.filter(x => x !== r && x.code.toLowerCase() === c);
+    inFile.forEach(x => list.push(`في الملف: ${x.type === "sale" ? "بيع" : "شراء"} · ${x.name} · ${x.price ?? "—"} ج · ${x.date.slice(0, 19)}`));
+    const inStock = live().filter(i => (i.units || []).some(u => codeOf(u) === c) || i.model.toLowerCase().includes(`(${c})`));
+    inStock.forEach(i => list.push(`في المخزون: ${i.brand} ${i.model} · ${(i.units || []).filter(u => codeOf(u) === c).join(" ، ")} (الكمية ${i.qty})`));
+    moves.filter(m => !m.cancelled && m.id !== moveId(r) && codeOf(m.unit || "") === c)
+      .forEach(m => list.push(`اتسجل قبل كده: ${m.type === "sale" ? "بيع" : "شراء"} · ${m.brand} ${m.model}`));
+    // بيع جهاز واحد موجود في المخزون ده الطبيعي، مش تكرار
+    const normal = r.type === "sale" && !inFile.length && inStock.length === 1 && list.length === 1;
+    if (!list.length || normal) return "";
+    return `<div class="dup"><b>⚠ السريال ${esc(r.code)} متكرر</b><div>السطر ده: <bdi>${esc(r.name)}</bdi></div>${list.map(t => `<div><bdi>${esc(t)}</bdi></div>`).join("")}</div>`;
+  }
   function problem(r) {
     if (moves.some(m => m.id === moveId(r) && !m.cancelled)) return "السطر ده اتسجل قبل كده";
     const it = items.find(x => x.id === r.itemId);
+    if (sameType(r)) return `السريال ${r.code} متكرر في الملف، علّم على الصح بس`;
     if (r.type === "sale") {
       if (bought(r)) return "";
       if (!it) return "مش لاقي الجهاز ده في المخزون، اختاره بنفسك";
@@ -762,6 +792,7 @@
       return `<div class="irow ${r.on ? "" : "skip"}">
         <div class="top"><input type="checkbox" data-k="${k}" data-f="on" ${r.on ? "checked" : ""} ${r.done ? "disabled" : ""}>
           <span>${r.type === "sale" ? "🔴 بيع" : "🟢 شراء"} · <bdi>${esc(r.name)}</bdi></span></div>
+        ${r.done ? "" : duplicates(r)}
         <div class="form">
           <label>النوع<select data-k="${k}" data-f="type">${option("sale", "بيع", r.type)}${option("buy", "شراء", r.type)}</select></label>
           <label>الجهاز في المخزون<select data-k="${k}" data-f="itemId">
@@ -775,7 +806,9 @@
         </div>
         ${!r.done && bought(r) ? '<div class="ok">هيتسجل شراه من الملف الأول وبعدين يتباع</div>' : ""}
         ${r.done ? '<div class="ok">اتنفذ ✅</div>' : warn ? `<div class="warn">${esc(warn)}</div>` : ""}
-        ${r.error ? `<div class="warn">${esc(r.error)}</div>` : ""}</div>`;
+        ${r.error ? `<div class="warn">${esc(r.error)}</div>` : ""}
+        ${r.done ? "" : `<div class="rowbtns"><button class="btn primary one" data-one="${k}">${r.type === "sale" ? "➖ اخصم من المخزون" : "➕ ضيف للمخزون"}</button>
+          <button class="btn danger" data-drop="${k}">🗑 حذف</button></div>`}</div>`;
     }).join("");
     $("preview").querySelectorAll("[data-f]").forEach(el => el.onchange = () => {
       const r = rows[el.dataset.k], f = el.dataset.f;
@@ -787,55 +820,113 @@
       r.error = "";
       renderPreview();
     });
+    $("preview").querySelectorAll("[data-one]").forEach(b => b.onclick = () => runOne(rows[b.dataset.one]));
+    $("preview").querySelectorAll("[data-drop]").forEach(b => b.onclick = () => {
+      if (running || !confirm("تشيل السطر ده من الملف؟ المخزون مش هيتأثر")) return;
+      rows.splice(Number(b.dataset.drop), 1);
+      if (!rows.length) clearInputs();
+      renderPreview();
+    });
+    renderSummary();
     $("iActions").classList.toggle("hidden", !rows.length);
   }
 
-  $("file").onchange = async () => {
-    rows = [];
+  const inputs = { sale: "fileSale", buy: "fileBuy" };
+  async function loadFiles(type) {
+    if (running) return;
+    const other = rows.filter(r => r.type !== type); // ملف النوع التاني بيفضل موجود
     try {
-      for (const f of $("file").files) rows.push(...await (/\.pdf$/i.test(f.name) ? readPdf(f) : readSheet(f)));
+      const added = [];
+      for (const f of $(inputs[type]).files) added.push(...await (/\.pdf$/i.test(f.name) ? readPdf(f) : readSheet(f)));
+      const wrong = added.some(r => r.type && r.type !== type);
+      if (wrong && !confirm(`الملف ده شكله ملف ${type === "sale" ? "مشتريات" : "بيع"}. أسجله ${type === "sale" ? "بيع" : "شراء"} برضه؟`)) {
+        $(inputs[type]).value = ""; return;
+      }
+      added.forEach(r => r.type = type);
+      rows = [...other, ...added];
       // لو رفع نفس العملية PDF و Excel مع بعض، تتحسب مرة واحدة
       const seen = new Map();
       rows.forEach(r => {
-        const id = `${r.type}|${r.date.slice(0, 19)}|${parseName(r.name).code || r.name}`;
+        const id = `${r.type}|${r.date.slice(0, 19)}|${parseName(r.name).code}|${modelKey(parseName(r.name).model)}`;
         if (!seen.has(id) || r.name.length > seen.get(id).name.length) seen.set(id, r);
       });
       rows = [...seen.values()].sort((a, b) => a.date.localeCompare(b.date));
-      rows.forEach(r => r.on = false);
+      rows.forEach(r => { r.on = false; r.code = parseName(r.name).code; });
       rows.forEach(match);
-      rows.forEach(r => { if (bought(r)) r.on = true; });
-      if (!rows.length) alert("مفيش سطور في الملف");
-    } catch (e) { rows = []; fail("مش قادر أقرا الملف", e); }
+      rows.forEach(r => { if (bought(r) && !sameType(r)) r.on = true; });
+      // السطور اللي ليها نفس السريال تظهر ورا بعض
+      const first = new Map();
+      rows.forEach((r, k) => { const c = r.code.toLowerCase() || `#${k}`; if (!first.has(c)) first.set(c, k); r.group = first.get(c); });
+      rows.sort((a, b) => a.group - b.group);
+      if (!added.length) alert("مفيش سطور في الملف");
+    } catch (e) { rows = other; fail("مش قادر أقرا الملف", e); }
     renderPreview();
-  };
-  const closeImport = () => { rows = []; $("file").value = ""; renderPreview(); };
+  }
+  $("fileSale").onchange = () => loadFiles("sale");
+  $("fileBuy").onchange = () => loadFiles("buy");
+  const clearInputs = () => Object.values(inputs).forEach(id => $(id).value = "");
+  const closeImport = () => { rows = []; clearInputs(); renderPreview(); };
   $("iCancel").onclick = closeImport;
 
+  function renderSummary() {
+    $("iSummary").classList.toggle("hidden", !rows.length);
+    const of = t => rows.filter(r => r.type === t);
+    const pieces = list => list.reduce((t, r) => t + (r.qty || 0), 0);
+    const money = list => list.reduce((t, r) => t + (r.qty || 0) * (r.price || 0), 0);
+    $("iSummary").innerHTML = [
+      ["أجهزة في الملف", pieces(rows)],
+      ["بيع", pieces(of("sale"))],
+      ["شراء", pieces(of("buy"))],
+      ["إجمالي البيع (ج)", money(of("sale"))],
+      ["إجمالي الشراء (ج)", money(of("buy"))],
+      ["اتنفذ", pieces(rows.filter(r => r.done))],
+      ["متعلّم ومستني", pieces(rows.filter(r => r.on && !r.done))],
+      ["محتاج مراجعة", pieces(rows.filter(r => !r.done && problem(r)))]
+    ].map(([t, v]) => `<div class="stat">${t}<b>${fmt(v)}</b></div>`).join("");
+  }
+
+  async function runRow(r) {
+    try {
+      const buy = bought(r);
+      if (buy && !buy.done) throw new Error("ضيف الشراء بتاع الجهاز ده الأول");
+      const picked = buy ? buy.saved : r.itemId && r.itemId !== "__new" ? items.find(x => x.id === r.itemId) : null;
+      const unit = buy ? buy.unit : r.unit;
+      if (r.type === "sale" && !picked) throw new Error("اختار الجهاز من المخزون");
+      const brand = picked?.brand || r.brand, model = picked?.model || r.model;
+      if (!brand || !model) throw new Error("اكتب الشركة والموديل");
+      if (!Number.isInteger(r.qty) || r.qty < 1) throw new Error("الكمية غير صحيحة");
+      const at = Date.parse(r.date.slice(0, 19).replace(" ", "T")) || Date.now();
+      const id = await recordMove({ type: r.type, existing: picked || findItem(brand, model), brand, model, unit, qty: r.qty, price: r.price,
+        listPrice: r.type === "buy" ? r.listPrice : null, note: r.customer || r.name, at, id: moveId(r) });
+      r.saved = { id, brand, model };
+      r.done = true; r.on = false; r.error = "";
+      return true;
+    } catch (e) { r.error = "ما اتنفذش: " + (e.code || e.message); return false; }
+  }
+
+  let running = false; // علشان الضغط مرتين ميسجلش مرتين
+  async function runOne(r) {
+    if (running || r.done) return;
+    const warn = problem(r);
+    if (!confirm(`${r.type === "sale" ? "خصم" : "إضافة"}: ${r.name}\nالكمية: ${r.qty} · السعر: ${r.price ?? "—"}${warn ? `\n⚠ ${warn}` : ""}\nنكمّل؟`)) return;
+    running = true;
+    await runRow(r);
+    running = false;
+    renderPreview();
+  }
+
   $("iOk").onclick = async () => {
-    const todo = rows.filter(r => r.on && !r.done);
+    if (running) return;
+    const todo = rows.filter(r => r.on && !r.done).sort((a, b) => a.date.localeCompare(b.date));
     if (!todo.length) return alert("علّم على السطور اللي عايز تنفذها");
     const count = t => todo.filter(r => r.type === t).length;
     if (!confirm(`هيتنفذ ${count("sale")} بيع و ${count("buy")} شراء على المخزون. نكمّل؟`)) return;
     $("iOk").disabled = true;
+    running = true;
     let ok = 0;
-    for (const r of todo) {
-      try {
-        const buy = bought(r);
-        if (buy && !buy.done) throw new Error("الشراء بتاع الجهاز ده ما اتسجلش");
-        const picked = buy ? buy.saved : r.itemId && r.itemId !== "__new" ? items.find(x => x.id === r.itemId) : null;
-        const unit = buy ? buy.unit : r.unit;
-        if (r.type === "sale" && !picked) throw new Error("اختار الجهاز من المخزون");
-        const brand = picked?.brand || r.brand, model = picked?.model || r.model;
-        if (!brand || !model) throw new Error("اكتب الشركة والموديل");
-        if (!Number.isInteger(r.qty) || r.qty < 1) throw new Error("الكمية غير صحيحة");
-        const at = Date.parse(r.date.slice(0, 19).replace(" ", "T")) || Date.now();
-        const id = await recordMove({ type: r.type, existing: picked || findItem(brand, model), brand, model, unit, qty: r.qty, price: r.price,
-          listPrice: r.type === "buy" ? r.listPrice : null, note: r.customer || r.name, at, id: moveId(r) });
-        r.saved = { id, brand, model };
-        r.done = true; r.on = false; r.error = ""; ok++;
-      } catch (e) { r.error = "ما اتنفذش: " + (e.code || e.message); }
-    }
+    for (const r of todo) if (await runRow(r)) ok++;
     $("iOk").disabled = false;
+    running = false;
     renderPreview();
     alert(`اتنفذ ${ok} من ${todo.length}`);
   };
