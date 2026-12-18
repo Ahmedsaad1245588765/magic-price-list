@@ -179,7 +179,8 @@
         <button class="btn primary" id="sSave">تسجيل</button>
       </div>
       <div id="sMsg" style="color:var(--success);font-weight:700;margin-top:8px"></div>
-      <div style="margin-top:14px;padding-top:12px;border-top:1px dashed var(--border)"><button class="btn danger admin-only hidden" id="delAllBtn">🗑️ مسح كل الموديلات</button></div>
+      <div style="margin-top:14px;padding-top:12px;border-top:1px dashed var(--border)"><button class="btn danger admin-only hidden" id="delAllBtn">🗑️ مسح كل الموديلات</button>
+        <button class="btn danger admin-only hidden" id="delMovesBtn">🧹 مسح سجل الحركات</button></div>
     </div>
     <div class="card"><h3>آخر الحركات</h3><div id="moves"></div></div>
   </section>
@@ -246,7 +247,7 @@
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
   import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
     from "https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js";
-  import { getFirestore, collection, onSnapshot, addDoc, setDoc, deleteDoc, doc, getDoc, runTransaction, query, orderBy, limit, writeBatch }
+  import { getFirestore, collection, onSnapshot, addDoc, setDoc, deleteDoc, doc, getDoc, runTransaction, query, orderBy, limit, writeBatch, getDocs }
     from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
 
   const firebaseConfig = {
@@ -432,6 +433,26 @@
       }
       alert("تم مسح كل الموديلات");
     } catch (e) { fail("فشل مسح الموديلات", e); }
+    finally { btn.disabled = false; }
+  };
+  // ===== مسح سجل الحركات بالكامل (للأدمن بس) =====
+  $("delMovesBtn").onclick = async () => {
+    if (!isAdmin) return;
+    if (!confirm("هتمسح سجل «آخر الحركات» كله نهائياً (مفيش رجوع). ومعاه إحصائيات اللوحة اللي بتتحسب منه هتتصفّر. متأكد؟")) return;
+    if (prompt("للتأكيد اكتب كلمة: مسح") !== "مسح") { alert("اتلغى المسح"); return; }
+    const btn = $("delMovesBtn");
+    btn.disabled = true;
+    try {
+      const snap = await getDocs(collection(db, "used_moves")); // كل الحركات مش آخر 300 بس
+      const refs = snap.docs.map(d => d.ref);
+      if (!refs.length) { alert("السجل فاضي أصلاً"); return; }
+      for (let i = 0; i < refs.length; i += 400) {
+        const batch = writeBatch(db);
+        refs.slice(i, i + 400).forEach(r => batch.delete(r));
+        await batch.commit();
+      }
+      alert(`تم مسح ${refs.length} حركة`);
+    } catch (e) { fail("فشل مسح سجل الحركات", e); }
     finally { btn.disabled = false; }
   };
   $("search").oninput = render;
