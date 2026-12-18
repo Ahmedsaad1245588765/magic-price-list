@@ -83,6 +83,16 @@
   .pline{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);font-size:14px}
   .pline span{flex:1;overflow-wrap:anywhere}
   .pline input{width:120px}
+  .mcell{cursor:pointer}
+  .crow{display:flex;align-items:center;gap:8px;margin-top:6px}
+  .crow .cc{flex:0 0 38%;font-weight:700;font-size:13px;overflow-wrap:anywhere}
+  .utag.color{background:#fff1e3;color:#c4600f}
+  .mcell:hover{color:var(--accent)}
+  .urow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 4px;border-bottom:1px solid var(--border)}
+  .urow:last-child{border-bottom:none}
+  .urow .n{color:var(--muted);font-size:12px;min-width:22px}
+  .urow .code{font-weight:800;font-size:15px;color:var(--primary)}
+  .utag{background:#eef2ff;color:var(--primary);border-radius:20px;padding:3px 11px;font-size:12.5px;font-weight:700}
   .units{font-size:11.5px;color:var(--muted);font-weight:400;margin-top:2px}
   .move{padding:10px 0;border-bottom:1px solid var(--border);font-size:13.5px;display:flex;gap:10px;align-items:center}
   .move div{flex:1;overflow-wrap:anywhere}
@@ -220,10 +230,23 @@
     <input id="fPrice" type="number" inputmode="numeric" min="0" placeholder="سيبه فاضي لو لسه متحددش">
     <label>الكمية المتاحة بالمخزن</label>
     <input id="fQty" type="number" inputmode="numeric" min="0" value="1">
+    <div id="fColorsWrap" class="hidden">
+      <label>ألوان الأجهزة (اختياري)</label>
+      <div id="fColors"></div>
+      <datalist id="colorList"><option value="أسود"><option value="أبيض"><option value="فضي"><option value="ذهبي"><option value="أزرق"><option value="أخضر"><option value="أحمر"><option value="بنفسجي"><option value="وردي"><option value="رمادي"><option value="برتقالي"><option value="تيتانيوم طبيعي"><option value="تيتانيوم أسود"><option value="تيتانيوم أبيض"><option value="تيتانيوم أزرق"><option value="تيتانيوم صحراوي"><option value="كوزميك أورانج"><option value="ديب بلو"></datalist>
+    </div>
     <div class="row">
       <button class="btn primary" id="saveBtn">حفظ</button>
       <button class="btn" id="cancelBtn">إلغاء</button>
     </div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="unitsOverlay">
+  <div class="modal wide">
+    <h3 id="uTitle"></h3>
+    <div id="uBody"></div>
+    <div class="row"><button class="btn" id="uClose">إغلاق</button></div>
   </div>
 </div>
 
@@ -387,7 +410,7 @@
           const priceCell = (i.price !== null && i.price !== undefined && i.price !== "")
             ? !hidePrices ? `${fmt(i.price)} ج` : `<button class="eye" data-eye="${esc(i.id)}" title="إظهار / إخفاء السعر">${shownPrices.has(i.id) ? `${fmt(i.price)} ج` : "👁"}</button>` : `<span style="color:var(--muted);font-weight:400">لسه متحددش</span>`;
           return `<tr>
-          <td>${esc(i.model)}${canEdit && i.units?.length ? `<div class="units">${i.units.map(esc).join(" ، ")}</div>` : ""}</td>
+          <td${canEdit ? ` class="mcell" data-info="${esc(i.id)}" title="دوس لتفاصيل الأجهزة"` : ""}>${esc(i.model)}${canEdit && i.units?.length ? `<div class="units">${i.units.map(esc).join(" ، ")}</div>` : ""}</td>
           <td class="price">${priceCell}</td>
           <td>${qtyCell}</td>
           ${canEdit ? `<td class="actions"><button class="btn" data-edit="${esc(i.id)}">تعديل</button><button class="btn danger" data-del="${esc(i.id)}">حذف</button></td>` : ""}
@@ -406,6 +429,7 @@
     if (canEdit) {
       $("list").querySelectorAll("[data-q]").forEach(b => b.onclick = () => changeQty(b.dataset.q, Number(b.dataset.d)));
       $("list").querySelectorAll("[data-edit]").forEach(b => b.onclick = () => openModal(b.dataset.edit));
+      $("list").querySelectorAll("[data-info]").forEach(c => c.onclick = () => showUnits(c.dataset.info));
       $("list").querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
         if (!confirm("متأكد إنك عايز تحذف الجهاز ده؟")) return;
         // حذف مخفي: علشان الاستيراد ميرجّعوش تاني
@@ -455,6 +479,26 @@
     } catch (e) { fail("فشل مسح سجل الحركات", e); }
     finally { btn.disabled = false; }
   };
+  // ===== بوب أب تفاصيل الأجهزة المتاحة للموديل =====
+  function showUnits(id) {
+    const i = live().find(x => x.id === id);
+    if (!i) return;
+    const q = Number(i.qty || 0), units = i.units || [];
+    const priceOk = hasPrice(i) && (!hidePrices || shownPrices.has(i.id));
+    $("uTitle").innerHTML = `${esc(i.brand)} · ${esc(i.model)}`;
+    const head = `<div class="units" style="margin:0 0 8px;font-size:13px">المتاح بالمخزن: <b>${q}</b>${priceOk ? ` · السعر: <b>${fmt(i.price)} ج</b>` : ""}</div>`;
+    const rows = units.map((u, n) => {
+      const [code, ...rest] = String(u).split(" · ").map(t => t.trim()).filter(Boolean);
+      const color = i.colors?.[colorKey(code)];
+      const tags = rest.join(" ").split(/\s+/).filter(Boolean).map(t => `<span class="utag"><bdi>${esc(t)}</bdi></span>`).join("");
+      return `<div class="urow"><span class="n">${n + 1}</span><span class="code"><bdi>${esc(code || u)}</bdi></span>${color ? `<span class="utag color">🎨 ${esc(color)}</span>` : ""}${tags}</div>`;
+    }).join("");
+    const extra = q > units.length ? `<div class="units" style="margin-top:10px">فيه ${q - units.length} قطعة من غير تفاصيل مسجلة.</div>` : "";
+    $("uBody").innerHTML = head + (rows || `<div class="empty" style="padding:24px 0">مفيش تفاصيل مسجلة للأجهزة دي</div>`) + (rows ? extra : "");
+    $("unitsOverlay").classList.remove("hidden");
+  }
+  $("uClose").onclick = () => $("unitsOverlay").classList.add("hidden");
+  $("unitsOverlay").onclick = e => { if (e.target === $("unitsOverlay")) $("unitsOverlay").classList.add("hidden"); };
   $("search").oninput = render;
   $("eyeBtn").onclick = async () => {
     if (!isAdmin) return;
@@ -483,6 +527,7 @@
 
   const nameKey = (brand, model) => `${brand}|${model}`.toLowerCase().replace(/\s+/g, " ").trim();
 
+  const colorKey = code => String(code || "").trim().toLowerCase().replace(/[.\/\[\]*`~]/g, "_");
   function openModal(id) {
     editingId = id || null;
     const it = id ? items.find(x => x.id === id) : null;
@@ -495,6 +540,13 @@
     $("fPrice").value = it?.price ?? "";
     $("fQty").value = it ? (it.qty ?? 0) : 1;
     openedQty = Number($("fQty").value);
+    // ألوان كل جهاز (بالكود)
+    const us = it?.units || [];
+    $("fColorsWrap").classList.toggle("hidden", !us.length);
+    $("fColors").innerHTML = us.map(u => {
+      const code = String(u).split(" · ")[0].trim(), k = colorKey(code);
+      return `<div class="crow"><span class="cc"><bdi>${esc(u)}</bdi></span><input list="colorList" data-ck="${esc(k)}" placeholder="اللون" value="${esc(it.colors?.[k] || "")}"></div>`;
+    }).join("");
     $("overlay").classList.remove("hidden");
   }
   const closeModal = () => $("overlay").classList.add("hidden");
@@ -515,6 +567,7 @@
     if (live().some(x => x.id !== editingId && nameKey(x.brand, x.model) === key)) { alert("الجهاز ده موجود بالفعل، عدّله من القايمة"); return; }
     const data = { brand, model, price: priceTxt === "" ? null : Number(priceTxt), qty, updatedAt: Date.now() };
     const editing = editingId, before = openedQty;
+    const colorInputs = [...document.querySelectorAll("#fColors [data-ck]")].map(el => [el.dataset.ck, el.value.trim()]);
     $("saveBtn").disabled = true;
     try {
       await runTransaction(db, async tx => {
@@ -523,6 +576,9 @@
         const old = snap.exists() ? snap.data() : null;
         if (editing) {
           if (!old || old.deleted) throw new Error("الجهاز ده اتحذف");
+          const colors = { ...(old.colors || {}) };
+          colorInputs.forEach(([k, v]) => { if (v) colors[k] = v; else delete colors[k]; });
+          data.colors = colors;
           const current = Number(old.qty || 0);
           // لو مغيرتش الكمية، سيب اللي على السيرفر زي ما هو
           if (qty === before) data.qty = current;
