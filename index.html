@@ -179,6 +179,7 @@
         <button class="btn primary" id="sSave">تسجيل</button>
       </div>
       <div id="sMsg" style="color:var(--success);font-weight:700;margin-top:8px"></div>
+      <div style="margin-top:14px;padding-top:12px;border-top:1px dashed var(--border)"><button class="btn danger admin-only hidden" id="delAllBtn">🗑️ مسح كل الموديلات</button></div>
     </div>
     <div class="card"><h3>آخر الحركات</h3><div id="moves"></div></div>
   </section>
@@ -245,7 +246,7 @@
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
   import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
     from "https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js";
-  import { getFirestore, collection, onSnapshot, addDoc, setDoc, deleteDoc, doc, getDoc, runTransaction, query, orderBy, limit }
+  import { getFirestore, collection, onSnapshot, addDoc, setDoc, deleteDoc, doc, getDoc, runTransaction, query, orderBy, limit, writeBatch }
     from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
 
   const firebaseConfig = {
@@ -412,6 +413,27 @@
       });
     }
   }
+  // ===== مسح كل الموديلات (للأدمن بس) =====
+  $("delAllBtn").onclick = async () => {
+    if (!isAdmin) return;
+    const list = live();
+    if (!list.length) { alert("مفيش موديلات تتمسح"); return; }
+    if (!confirm(`هتمسح كل الموديلات (${list.length} موديل) من المخزون. متأكد؟`)) return;
+    if (prompt('للتأكيد اكتب كلمة: مسح') !== "مسح") { alert("اتلغى المسح"); return; }
+    const btn = $("delAllBtn");
+    btn.disabled = true;
+    try {
+      // حذف مخفي زي حذف الجهاز الواحد، على دفعات (حد فايرستور 500)
+      for (let i = 0; i < list.length; i += 400) {
+        const batch = writeBatch(db);
+        list.slice(i, i + 400).forEach(it =>
+          batch.set(doc(db, COL, it.id), { deleted: true, qty: 0, units: [], updatedAt: Date.now() }, { merge: true }));
+        await batch.commit();
+      }
+      alert("تم مسح كل الموديلات");
+    } catch (e) { fail("فشل مسح الموديلات", e); }
+    finally { btn.disabled = false; }
+  };
   $("search").oninput = render;
   $("eyeBtn").onclick = async () => {
     if (!isAdmin) return;
